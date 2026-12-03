@@ -1,0 +1,20 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: ledgergate
+  ai:
+    mcp:
+      server:
+        protocol: MODERN
+        type: SYNC
+        name: ledgergate
+        version: 0.1.0
+        instructions: Preview server for a fictional retail bank. All data is synthetic.
+        modern:
+          mcp-endpoint: /mcp
+          list-ttl: 5m
+          list-cache-scope: PUBLIC
+          # Every copy of the server must share this key, or a retry that reaches another copy fails.
+          request-state-secret: ${LEDGERGATE_REQUEST_STATE_SECRET:}
