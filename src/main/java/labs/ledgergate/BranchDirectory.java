@@ -17,8 +17,11 @@ public class BranchDirectory {
     public BranchHours find(String branchCode) {
         BranchHours branch = branches.get(branchCode);
         if (branch == null) {
-            throw new IllegalArgumentException("Unknown branch code '" + branchCode + "'. Known codes: "
-                    + String.join(", ", branches.keySet()) + ".");
+            // Spring AI 2.1.0 writes a tool error as the exception's message, a new line, then the
+            // message of its root cause. With no cause the text would appear twice, so the list of
+            // known codes is the cause.
+            throw new IllegalArgumentException("Unknown branch code '" + branchCode + "'.",
+                    new IllegalArgumentException("Known codes: " + String.join(", ", branches.keySet()) + "."));
         }
         return branch;
     }
