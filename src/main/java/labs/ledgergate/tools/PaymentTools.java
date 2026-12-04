@@ -66,9 +66,11 @@ public class PaymentTools {
                     + "Use it only when the customer has asked to pay. Pass the same idempotency_key when you "
                     + "retry the same payment, and it is made once.",
             generateOutputSchema = true,
+            // Hints for the client, not guarantees: money leaving an account cannot be undone (destructive),
+            // and the same idempotency_key makes the same payment once (idempotent).
             annotations = @McpTool.McpAnnotations(title = "Make a payment",
-                    readOnlyHint = false, destructiveHint = false,
-                    idempotentHint = false, openWorldHint = false))
+                    readOnlyHint = false, destructiveHint = true,
+                    idempotentHint = true, openWorldHint = false))
     public Payment makePayment(
             @McpToolParam(description = "The customer making the payment, for example C-1004", required = true)
             String customer_id,
