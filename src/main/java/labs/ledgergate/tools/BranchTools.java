@@ -1,4 +1,4 @@
-package labs.ledgergate;
+package labs.ledgergate.tools;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,6 +16,9 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.mcp.annotation.context.McpModernRequestContext;
 import org.springframework.stereotype.Component;
+
+import labs.ledgergate.bank.BranchDirectory;
+import labs.ledgergate.bank.BranchHours;
 
 /**
  * The two preview tools used in Sections 0 and 1. Neither touches customer data.

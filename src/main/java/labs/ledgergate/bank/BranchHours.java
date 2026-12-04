@@ -1,4 +1,4 @@
-package labs.ledgergate;
+package labs.ledgergate.bank;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;

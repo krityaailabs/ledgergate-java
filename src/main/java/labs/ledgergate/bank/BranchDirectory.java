@@ -1,4 +1,4 @@
-package labs.ledgergate;
+package labs.ledgergate.bank;
 
 import java.util.Map;
 import java.util.TreeMap;

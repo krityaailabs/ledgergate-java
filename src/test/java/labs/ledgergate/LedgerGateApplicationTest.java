@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import labs.ledgergate.bank.BranchDirectory;
+import labs.ledgergate.web.HealthController;
+
 /** In-process smoke tests for the preview server. */
 @SpringBootTest
 class LedgerGateApplicationTest {

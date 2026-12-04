@@ -1,4 +1,4 @@
-package labs.ledgergate;
+package labs.ledgergate.web;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
