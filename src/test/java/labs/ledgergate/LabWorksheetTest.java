@@ -2,6 +2,10 @@ package labs.ledgergate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,11 +19,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+
+import labs.ledgergate.bank.BankData;
+import labs.ledgergate.bank.Transaction;
+import labs.ledgergate.bank.TransactionPage;
+import labs.ledgergate.tools.RecoverableToolError;
+import labs.ledgergate.tools.TransactionTools;
 
 /**
  * Lab checks. Each test compares your worksheet with a fingerprint of the right answers.
@@ -62,5 +73,63 @@ class LabWorksheetTest {
         byte[] digest = MessageDigest.getInstance("SHA-256")
                 .digest(value.strip().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));
         return HexFormat.of().formatHex(digest);
+    }
+
+    // --- Section 2 lab: paging in list_transactions ----------------------------------
+    // These call the tool directly. At tag s02-start they fail by design.
+
+    private static final TransactionTools TOOLS = new TransactionTools(new BankData());
+
+    private static void onlyForS02() {
+        String only = System.getProperty("lab", "");
+        assumeTrue(only.isEmpty() || only.equals("s02"));
+    }
+
+    @Test
+    void s02FirstPageHasTenAndACursor() {
+        onlyForS02();
+        TransactionPage page = TOOLS.listTransactions("A-2001", null, null);
+        assertEquals(10, page.transactions().size());
+        assertTrue(page.nextCursor() != null && !page.nextCursor().isEmpty());
+    }
+
+    @Test
+    void s02PagesCoverEveryTransactionOnceNewestFirst() {
+        onlyForS02();
+        List<String> seen = new ArrayList<>();
+        List<Integer> sizes = new ArrayList<>();
+        String cursor = null;
+        do {
+            TransactionPage page = TOOLS.listTransactions("A-2001", null, cursor);
+            sizes.add(page.transactions().size());
+            page.transactions().stream().map(Transaction::transactionId).forEach(seen::add);
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        assertEquals(List.of(10, 10, 3), sizes);
+        assertEquals(23, seen.stream().distinct().count());
+        assertEquals(seen.stream().sorted(java.util.Comparator.reverseOrder()).toList(), seen);
+        assertNull(cursor);
+    }
+
+    @Test
+    void s02PagesFollowTheLimit() {
+        onlyForS02();
+        List<Integer> sizes = new ArrayList<>();
+        String cursor = null;
+        do {
+            TransactionPage page = TOOLS.listTransactions("A-2001", 7, cursor);
+            sizes.add(page.transactions().size());
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        assertEquals(List.of(7, 7, 7, 2), sizes);
+    }
+
+    @Test
+    void s02ACursorFromAnotherAccountIsRefused() {
+        onlyForS02();
+        String cursor = TOOLS.listTransactions("A-2001", null, null).nextCursor();
+        RecoverableToolError error = assertThrows(RecoverableToolError.class,
+                () -> TOOLS.listTransactions("A-2002", null, cursor));
+        assertEquals("This cursor is not valid for this account. Start again without a cursor.", error.getMessage());
     }
 }
