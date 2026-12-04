@@ -21,13 +21,14 @@ import java.util.stream.Collectors;
  * Lab s05 helper: reach LedgerGate through a client registered one of three ways.
  *
  *     java labs/s05/Connect.java pre-registered     the bank's own client, set up in Keycloak by an admin
+ *     java labs/s05/Connect.java cimd               Budget Helper, known by the URL of its metadata document
  *
  * It does what an MCP client does and plays the browser too:
  *   1. read LedgerGate's metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and see which
  *      registration routes that server offers;
  *   2. get a client ID by the route you chose;
  *   3. run the authorization code flow with PKCE (S256) and "resource" (RFC 8707), recording the issuer;
- *   4. sign in as Dara with her test password;
+ *   4. sign in as Dara with her test password and, if Keycloak asks, answer its consent screen with Yes;
  *   5. check the authorization response: first its issuer (RFC 9207), then its state;
  *   6. swap the code for a token, and call tools/list on LedgerGate with it.
  * JDK only. LEDGERGATE_URL sets the server address (default http://localhost:8080).
@@ -40,7 +41,9 @@ public class Connect {
     // Pre-registered client IDs, one per authorization server, keyed by its issuer (the spec's Authorization
     // Server Binding): never reuse a client ID with another authorization server.
     static final Map<String, String> PRE_REGISTERED = Map.of("http://localhost:8180/realms/ledgergate", "ledgergate-lab");
-    static final List<String> ROUTES = List.of("pre-registered");
+    // Budget Helper's metadata document. Its URL is its client ID (Client ID Metadata Documents).
+    static final String CIMD_CLIENT_ID = "http://client-site/budget-helper.json";
+    static final List<String> ROUTES = List.of("pre-registered", "cimd");
     static final HttpClient HTTP = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     /**
@@ -60,7 +63,7 @@ public class Connect {
 
     public static void main(String[] args) throws Exception {
         if (args.length != 1 || !ROUTES.contains(args[0])) {
-            fail("usage: java labs/s05/Connect.java pre-registered");
+            fail("usage: java labs/s05/Connect.java pre-registered|cimd");
         }
         String route = args[0];
         String server = System.getenv().getOrDefault("LEDGERGATE_URL", "http://localhost:8080").replaceAll("/+$", "");
@@ -104,10 +107,19 @@ public class Connect {
         String scope = String.join(" ", listOf(resource, "scopes_supported"));
         // 2. A client ID, by the route asked for.
         System.out.println("Route: " + route);
-        if (!PRE_REGISTERED.containsKey(issuer)) {
-            fail("No pre-registered client ID for " + issuer + "; never reuse one from another server");
+        String clientId;
+        if (route.equals("pre-registered")) {
+            if (!PRE_REGISTERED.containsKey(issuer)) {
+                fail("No pre-registered client ID for " + issuer + "; never reuse one from another server");
+            }
+            clientId = PRE_REGISTERED.get(issuer);
         }
-        String clientId = PRE_REGISTERED.get(issuer);
+        else {
+            if (!bool(authServer, "client_id_metadata_document_supported")) {
+                fail(issuer + " does not say it supports Client ID Metadata Documents");
+            }
+            clientId = CIMD_CLIENT_ID;
+        }
         System.out.println("client_id: " + clientId);
         // 3. The authorization request. The issuer is recorded with the PKCE verifier and the state.
         String verifier = random(48);
@@ -124,7 +136,7 @@ public class Connect {
         query.put("code_challenge_method", "S256");
         query.put("resource", resourceId);
         String endpoint = field(authServer, "authorization_endpoint");
-        // 4. The user signs in.
+        // 4. The user signs in (and consents, for a client the bank has not set up itself).
         String location = signIn(endpoint + "?" + form(query), new ArrayList<>());
         Map<String, String> callback = params(URI.create(location));
         // 5. Check the response before using anything in it: its issuer first, then its state.
@@ -161,7 +173,7 @@ public class Connect {
         toolsList(server, accessToken);
     }
 
-    /** The login form. Returns the redirect to the client. */
+    /** The login form, then the consent screen if Keycloak shows one. Returns the redirect to the client. */
     static String signIn(String authUrl, List<String> cookies) {
         HttpResponse<String> page = get(authUrl);
         Matcher action = Pattern.compile("<form[^>]*id=\"kc-form-login\"[^>]*action=\"([^\"]+)\"").matcher(page.body());
@@ -181,7 +193,38 @@ public class Connect {
         if (signedIn.statusCode() != 302) {
             fail("Sign-in failed for " + USER + " (HTTP " + signedIn.statusCode() + ")");
         }
-        return signedIn.headers().firstValue("Location").orElseThrow();
+        String location = URI.create(authUrl).resolve(signedIn.headers().firstValue("Location").orElseThrow()).toString();
+        if (location.contains("/login-actions/required-action")) {   // Keycloak asks the user to consent
+            HttpResponse<String> consent = send(HttpRequest.newBuilder(URI.create(location))
+                    .header("Cookie", String.join("; ", cookies)).build());
+            System.out.println("Consent screen: " + String.join(" | ", pageLines(consent.body())) + "  -> Yes");
+            Matcher form = Pattern.compile("<form[^>]*action=\"([^\"]+)\"[^>]*method=\"POST\"").matcher(consent.body());
+            Matcher code = Pattern.compile("name=\"code\" value=\"([^\"]*)\"").matcher(consent.body());
+            if (!form.find() || !code.find()) {
+                fail("Unexpected consent page (HTTP " + consent.statusCode() + ")");
+            }
+            HttpResponse<String> answered = post(URI.create(authUrl).resolve(unescape(form.group(1))).toString(),
+                    Map.of("code", code.group(1), "accept", "Yes"), String.join("; ", cookies));
+            if (answered.statusCode() != 302) {
+                fail("Consent failed (HTTP " + answered.statusCode() + ")");
+            }
+            location = answered.headers().firstValue("Location").orElseThrow();
+        }
+        return location;
+    }
+
+    /** The visible lines of the consent screen's title and list, as a user would read them. */
+    static List<String> pageLines(String page) {
+        List<String> lines = new ArrayList<>();
+        Matcher m = Pattern.compile("id=\"kc-page-title\">(.*?)</h1>|<li(?:\\s[^>]*)?>(.*?)</li>", Pattern.DOTALL).matcher(page);
+        while (m.find()) {
+            String text = unescape((m.group(1) != null ? m.group(1) : m.group(2)).replaceAll("<[^>]+>", " "))
+                    .replaceAll("\\s+", " ").strip();
+            if (!text.isEmpty()) {
+                lines.add(text);
+            }
+        }
+        return lines;
     }
 
     static void toolsList(String server, String token) {
