@@ -2,6 +2,7 @@ package labs.ledgergate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -243,6 +244,69 @@ class LabWorksheetTest {
     void s04ATokenForSeveralServersIncludingLedgerGateIsAccepted() {
         onlyForS04();
         assertFalse(CHECKS.validate(token(List.of("http://localhost:8090/mcp", LEDGERGATE))).hasErrors());
+    }
+
+    // --- Section 5 lab: the client checks which authorization server answered (RFC 9207) --------------------
+    // These call issuerProblem in labs/s05/Connect.java, the check the helper runs on every authorization
+    // response before it sends the code anywhere. At tag s05-start the refusals fail by design.
+
+    private static final String KEYCLOAK = "http://localhost:8180/realms/ledgergate";
+
+    private static void onlyForS05() {
+        String only = System.getProperty("lab", "");
+        assumeTrue(only.isEmpty() || only.equals("s05"));
+    }
+
+    private static String issuerProblem(String iss, String recorded, boolean advertised) throws Exception {
+        return (String) ConnectHelper.call("issuerProblem", new Class<?>[] {String.class, String.class, boolean.class},
+                iss, recorded, advertised);
+    }
+
+    @Test
+    void s05TheIssuerTheRequestWentToIsAccepted() throws Exception {
+        onlyForS05();
+        assertNull(issuerProblem(KEYCLOAK, KEYCLOAK, true));
+    }
+
+    @Test
+    void s05AResponseFromAnotherIssuerIsRefused() throws Exception {   // the mix-up
+        onlyForS05();
+        assertNotNull(issuerProblem("http://127.0.0.1:8180/realms/ledgergate", KEYCLOAK, true),
+                "a response from another authorization server was accepted");
+    }
+
+    @Test
+    void s05AMissingIssIsRefusedWhenTheServerSaysItSendsOne() throws Exception {
+        onlyForS05();
+        assertNotNull(issuerProblem(null, KEYCLOAK, true), "a response without iss was accepted");
+    }
+
+    @Test
+    void s05AMissingIssIsAcceptedWhenTheServerDoesNotSendOne() throws Exception {
+        onlyForS05();
+        assertNull(issuerProblem(null, KEYCLOAK, false));
+    }
+
+    @Test
+    void s05APresentIssIsComparedEvenWhenNotAdvertised() throws Exception {
+        onlyForS05();
+        assertNotNull(issuerProblem("https://attacker.example", KEYCLOAK, false),
+                "an iss from another server was accepted because the metadata did not advertise iss");
+    }
+
+    static Stream<Arguments> almostTheSame() {
+        return Stream.of(
+                Arguments.of("http://LOCALHOST:8180/realms/ledgergate", KEYCLOAK),             // no case folding
+                Arguments.of(KEYCLOAK + "/", KEYCLOAK),                                         // no trailing-slash tidying
+                Arguments.of("https://as.example:443/realms/bank", "https://as.example/realms/bank"),   // no port elision
+                Arguments.of("http://localhost:8180/realms/ledger%67ate", KEYCLOAK));           // no percent-decoding
+    }
+
+    @ParameterizedTest(name = "s05-nothing-tidied {0}")
+    @MethodSource("almostTheSame")
+    void s05NothingIsTidiedBeforeComparing(String iss, String recorded) throws Exception {
+        onlyForS05();
+        assertNotNull(issuerProblem(iss, recorded, true), iss + " was taken to be " + recorded);
     }
 
     /** The request context a client that can show forms would bring: its answers and the state. */

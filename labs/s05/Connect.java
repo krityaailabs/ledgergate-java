@@ -24,6 +24,8 @@ import java.util.stream.Collectors;
  *     java labs/s05/Connect.java cimd               Budget Helper, known by the URL of its metadata document
  *     java labs/s05/Connect.java dcr                Budget Helper registers itself first (deprecated route)
  *     java labs/s05/Connect.java auto               the first route that applies, in the spec's order
+ *     java labs/s05/Connect.java pre-registered --mix-up
+ *                                                   the browser is sent to another issuer's address
  *
  * It does what an MCP client does and plays the browser too:
  *   1. read LedgerGate's metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and see which
@@ -81,10 +83,12 @@ public class Connect {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 1 || !ROUTES.contains(args[0])) {
-            fail("usage: java labs/s05/Connect.java pre-registered|cimd|dcr|auto");
+        List<String> rest = new ArrayList<>(List.of(args));
+        boolean mixUp = rest.remove("--mix-up");
+        if (rest.size() != 1 || !ROUTES.contains(rest.get(0))) {
+            fail("usage: java labs/s05/Connect.java pre-registered|cimd|dcr|auto [--mix-up]");
         }
-        String route = args[0];
+        String route = rest.get(0);
         String server = System.getenv().getOrDefault("LEDGERGATE_URL", "http://localhost:8080").replaceAll("/+$", "");
         // 1. Who issues LedgerGate's tokens, and how can a client get a client ID there?
         HttpResponse<String> metadata = get(server + "/.well-known/oauth-protected-resource/mcp");
@@ -164,6 +168,10 @@ public class Connect {
         query.put("code_challenge_method", "S256");
         query.put("resource", resourceId);
         String endpoint = field(authServer, "authorization_endpoint");
+        if (mixUp) {   // as an attacker's authorization server would: send the user on to another issuer
+            endpoint = endpoint.replaceFirst("//localhost:", "//127.0.0.1:");
+            System.out.println("--mix-up: the browser is sent to " + endpoint);
+        }
         // 4. The user signs in (and consents, for a client the bank has not set up itself).
         String location = signIn(endpoint + "?" + form(query), new ArrayList<>());
         Map<String, String> callback = params(URI.create(location));
