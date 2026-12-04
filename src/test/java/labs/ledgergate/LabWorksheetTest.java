@@ -279,7 +279,8 @@ class LabWorksheetTest {
         @Override
         public McpTransportContext transportContext() {
             // Dara signed in (the token's "sub"); over HTTP SecurityConfig puts it here.
-            return McpTransportContext.create(Map.of(SignedInUser.SUBJECT, "0d000000-0000-4000-8000-000000001004"));
+            return McpTransportContext.create(Map.of(SignedInUser.SUBJECT, "0d000000-0000-4000-8000-000000001004",
+                    SignedInUser.CLIENT, "ledgergate-lab"));
         }
 
         @Override

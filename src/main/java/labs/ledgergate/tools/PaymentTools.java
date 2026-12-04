@@ -118,7 +118,8 @@ public class PaymentTools {
         args.put("idempotency_key", idempotency_key);
         String digest = requestDigest(args);
         String caller = SignedInUser.subject(ctx);   // who signed in: the "sub" of the access token
-        if (caller == null) {   // cannot happen over HTTP: /mcp refuses a request without a token
+        String client = SignedInUser.client(ctx);    // and through which client: its "azp"
+        if (caller == null || client == null) {   // cannot happen over HTTP: /mcp refuses a request without a token
             throw new McpException(ErrorCodes.INVALID_REQUEST, "make_payment needs a signed-in user");
         }
         Map<String, Object> answers = ctx.inputResponses();
@@ -131,10 +132,10 @@ public class PaymentTools {
             checkPayment(args);
             checkKeyUnused(args);
             requireFormElicitation(ctx);
-            return askToConfirm(args, digest, caller);
+            return askToConfirm(args, digest, caller, client);
         }
         // Round two: the answer is only as good as the state it came with.
-        String nonce = readState(ctx.requestState(), digest, caller);
+        String nonce = readState(ctx.requestState(), digest, caller, client);
         synchronized (doneLock) {   // a confirmation is single-use
             if (!used.add(nonce)) {
                 throw McpException.invalidParams(INVALID_STATE);
@@ -166,8 +167,11 @@ public class PaymentTools {
         }
     }
 
-    /** Round one: the question for the user, and a state that names the caller and this exact request. */
-    private CallToolOutcome askToConfirm(Map<String, String> args, String digest, String caller) {
+    /**
+     * Round one: the question for the user, and a state that names the caller, the client the user answers in,
+     * and this exact request.
+     */
+    private CallToolOutcome askToConfirm(Map<String, String> args, String digest, String caller, String client) {
         String currency = bank.account(args.get("from_account_id")).currency();
         String message = "Pay " + args.get("amount") + " " + currency + " from " + args.get("from_account_id")
                 + " to " + args.get("to_account_id") + ", reference \"" + args.get("reference") + "\"?";
@@ -179,6 +183,7 @@ public class PaymentTools {
         state.put("kind", "payment");
         state.put("nonce", newNonce());
         state.put("caller", caller);
+        state.put("client", client);
         state.put("digest", digest);
         // The SDK seals this (integrity, and the 120-second expiry); we check what it says on the retry.
         return InputRequiredResult.builder()
@@ -187,8 +192,11 @@ public class PaymentTools {
                 .build();
     }
 
-    /** Round two: the state must be ours, for this caller and this exact request. Returns its nonce. */
-    static String readState(String raw, String digest, String caller) {
+    /**
+     * Round two: the state must be ours, for this caller, through the same client, and this exact request.
+     * Returns its nonce.
+     */
+    static String readState(String raw, String digest, String caller, String client) {
         boolean ok;
         JsonNode state = null;
         try {
@@ -196,6 +204,7 @@ public class PaymentTools {
             ok = state != null && state.isObject()
                     && "payment".equals(text(state, "kind"))
                     && caller.equals(text(state, "caller"))
+                    && client.equals(text(state, "client"))
                     && digest.equals(text(state, "digest"))
                     && text(state, "nonce") != null;
         }

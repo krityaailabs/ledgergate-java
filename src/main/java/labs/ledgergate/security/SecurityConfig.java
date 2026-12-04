@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
@@ -163,13 +164,14 @@ public class SecurityConfig {
         };
     }
 
-    /** Hands the signed-in user's "sub" to the tools, through the MCP transport context. */
+    /** Hands the signed-in user's "sub", and the client's "azp", to the tools, through the MCP transport context. */
     @Bean
     McpTransportContextExtractor<ServerRequest> signedInUser() {
         return request -> request.principal()
                 .filter(JwtAuthenticationToken.class::isInstance)
-                .map(principal -> McpTransportContext.create(
-                        Map.of(SignedInUser.SUBJECT, ((JwtAuthenticationToken) principal).getToken().getSubject())))
+                .map(principal -> ((JwtAuthenticationToken) principal).getToken())
+                .map(jwt -> McpTransportContext.create(Map.of(SignedInUser.SUBJECT, jwt.getSubject(),
+                        SignedInUser.CLIENT, Objects.requireNonNullElse(jwt.getClaimAsString("azp"), ""))))
                 .orElse(McpTransportContext.EMPTY);
     }
 }

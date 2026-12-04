@@ -9,6 +9,9 @@ public final class SignedInUser {
     /** Key in the MCP transport context; SecurityConfig puts the token's "sub" there. */
     public static final String SUBJECT = "ledgergate.subject";
 
+    /** Key in the MCP transport context; SecurityConfig puts the token's "azp" there (the client). */
+    public static final String CLIENT = "ledgergate.client";
+
     private SignedInUser() {
     }
 
@@ -17,5 +20,15 @@ public final class SignedInUser {
         McpTransportContext transport = ctx.transportContext();
         Object subject = transport != null ? transport.get(SUBJECT) : null;
         return subject instanceof String s ? s : null;
+    }
+
+    /**
+     * The client the user signed in with (the token's "azp"), or null when the request carried no token.
+     * Since Section 5 one user can reach LedgerGate through several clients.
+     */
+    public static String client(McpModernRequestContext ctx) {
+        McpTransportContext transport = ctx.transportContext();
+        Object client = transport != null ? transport.get(CLIENT) : null;
+        return client instanceof String c ? c : null;
     }
 }

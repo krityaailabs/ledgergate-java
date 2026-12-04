@@ -1,0 +1,282 @@
+import java.net.URI;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/**
+ * Lab s05 helper: reach LedgerGate through a client registered one of three ways.
+ *
+ *     java labs/s05/Connect.java pre-registered     the bank's own client, set up in Keycloak by an admin
+ *
+ * It does what an MCP client does and plays the browser too:
+ *   1. read LedgerGate's metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and see which
+ *      registration routes that server offers;
+ *   2. get a client ID by the route you chose;
+ *   3. run the authorization code flow with PKCE (S256) and "resource" (RFC 8707), recording the issuer;
+ *   4. sign in as Dara with her test password;
+ *   5. check the authorization response: first its issuer (RFC 9207), then its state;
+ *   6. swap the code for a token, and call tools/list on LedgerGate with it.
+ * JDK only. LEDGERGATE_URL sets the server address (default http://localhost:8080).
+ * Test users and passwords exist only in this lab's Keycloak realm.
+ */
+public class Connect {
+
+    static final String USER = "dara";
+    static final String REDIRECT_URI = "http://127.0.0.1:8976/callback";   // in every client's registration
+    // Pre-registered client IDs, one per authorization server, keyed by its issuer (the spec's Authorization
+    // Server Binding): never reuse a client ID with another authorization server.
+    static final Map<String, String> PRE_REGISTERED = Map.of("http://localhost:8180/realms/ledgergate", "ledgergate-lab");
+    static final List<String> ROUTES = List.of("pre-registered");
+    static final HttpClient HTTP = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+
+    /**
+     * RFC 9207 section 2.4, as the MCP spec's table puts it. Returns why the authorization response must be
+     * refused, or null. Call it before anything else is done with the response, including showing its error.
+     *
+     * @param iss            the "iss" parameter of the response (null when absent)
+     * @param recordedIssuer the issuer recorded when the request was sent, from validated metadata
+     * @param advertised     authorization_response_iss_parameter_supported from that metadata
+     */
+    static String issuerProblem(String iss, String recordedIssuer, boolean advertised) {
+        // TODO(lab s05): return a reason when iss is not the recorded issuer (simple string comparison, nothing
+        // tidied first), and when iss is missing although the server advertises that it sends one.
+        // Until then this returns null: every response passes, even one from another authorization server.
+        return null;
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length != 1 || !ROUTES.contains(args[0])) {
+            fail("usage: java labs/s05/Connect.java pre-registered");
+        }
+        String route = args[0];
+        String server = System.getenv().getOrDefault("LEDGERGATE_URL", "http://localhost:8080").replaceAll("/+$", "");
+        // 1. Who issues LedgerGate's tokens, and how can a client get a client ID there?
+        HttpResponse<String> metadata = get(server + "/.well-known/oauth-protected-resource/mcp");
+        if (metadata.statusCode() != 200) {
+            fail("No metadata at " + server + " (HTTP " + metadata.statusCode() + "); is LEDGERGATE_URL right?");
+        }
+        String resource = metadata.body();
+        String resourceId = field(resource, "resource");
+        if (!(server + "/mcp").equals(resourceId)) {   // RFC 9728 3.3: is it about this server?
+            fail("The metadata is for another resource: " + resourceId);
+        }
+        String issuer = firstOf(resource, "authorization_servers");
+        if (issuer == null) {
+            fail("The metadata names no authorization server");
+        }
+        URI parts = URI.create(issuer);
+        String origin = parts.getScheme() + "://" + parts.getRawAuthority();
+        String path = parts.getRawPath().replaceAll("/+$", "");
+        String authServer = null;
+        for (String url : List.of(origin + "/.well-known/oauth-authorization-server" + path,
+                origin + "/.well-known/openid-configuration" + path, origin + path + "/.well-known/openid-configuration")) {
+            HttpResponse<String> reply = get(url);
+            if (reply.statusCode() == 200) {
+                authServer = reply.body();
+                break;
+            }
+        }
+        if (authServer == null || !issuer.equals(field(authServer, "issuer"))) {   // RFC 8414 3.3
+            fail("No metadata for " + issuer + ", or it names another issuer");
+        }
+        if (!listOf(authServer, "code_challenge_methods_supported").contains("S256")) {
+            fail(issuer + " does not support PKCE with S256");
+        }
+        System.out.println("Authorization server: " + issuer);
+        System.out.println("  pre-registered client ID for this issuer: " + PRE_REGISTERED.getOrDefault(issuer, "none"));
+        System.out.println("  client_id_metadata_document_supported: " + bool(authServer, "client_id_metadata_document_supported"));
+        String registration = field(authServer, "registration_endpoint");
+        System.out.println("  registration_endpoint: " + (registration == null ? "none" : registration));
+        String scope = String.join(" ", listOf(resource, "scopes_supported"));
+        // 2. A client ID, by the route asked for.
+        System.out.println("Route: " + route);
+        if (!PRE_REGISTERED.containsKey(issuer)) {
+            fail("No pre-registered client ID for " + issuer + "; never reuse one from another server");
+        }
+        String clientId = PRE_REGISTERED.get(issuer);
+        System.out.println("client_id: " + clientId);
+        // 3. The authorization request. The issuer is recorded with the PKCE verifier and the state.
+        String verifier = random(48);
+        String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
+        Map<String, String> flow = Map.of("issuer", issuer, "verifier", verifier, "state", random(16));
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("response_type", "code");
+        query.put("client_id", clientId);
+        query.put("redirect_uri", REDIRECT_URI);
+        query.put("scope", scope);
+        query.put("state", flow.get("state"));
+        query.put("code_challenge", challenge);
+        query.put("code_challenge_method", "S256");
+        query.put("resource", resourceId);
+        String endpoint = field(authServer, "authorization_endpoint");
+        // 4. The user signs in.
+        String location = signIn(endpoint + "?" + form(query), new ArrayList<>());
+        Map<String, String> callback = params(URI.create(location));
+        // 5. Check the response before using anything in it: its issuer first, then its state.
+        System.out.println("Authorization response: iss = " + callback.getOrDefault("iss", "(none)"));
+        String problem = issuerProblem(callback.get("iss"), flow.get("issuer"),
+                bool(authServer, "authorization_response_iss_parameter_supported"));
+        if (problem != null) {
+            fail("Refused: " + problem + ". The code was not sent anywhere.");
+        }
+        if (!flow.get("state").equals(callback.get("state"))) {
+            fail("Refused: the state does not match this request");
+        }
+        if (callback.containsKey("error")) {
+            fail("The authorization server said " + callback.get("error") + ": "
+                    + callback.getOrDefault("error_description", ""));
+        }
+        // 6. The code buys a token at the recorded issuer's token endpoint, for LedgerGate.
+        Map<String, String> exchange = new LinkedHashMap<>();
+        exchange.put("grant_type", "authorization_code");
+        exchange.put("code", callback.get("code"));
+        exchange.put("redirect_uri", REDIRECT_URI);
+        exchange.put("client_id", clientId);
+        exchange.put("code_verifier", flow.get("verifier"));
+        exchange.put("resource", resourceId);
+        HttpResponse<String> token = post(field(authServer, "token_endpoint"), exchange, null);
+        if (token.statusCode() != 200) {
+            fail("Token request failed (HTTP " + token.statusCode() + "): " + token.body());
+        }
+        String accessToken = field(token.body(), "access_token");
+        String payload = new String(Base64.getUrlDecoder().decode(accessToken.split("\\.")[1]), StandardCharsets.UTF_8);
+        String audience = field(payload, "aud") != null ? field(payload, "aud") : listOf(payload, "aud").toString();
+        System.out.println("Token: iss = " + field(payload, "iss") + ", azp = " + field(payload, "azp") + ", aud = "
+                + audience);
+        toolsList(server, accessToken);
+    }
+
+    /** The login form. Returns the redirect to the client. */
+    static String signIn(String authUrl, List<String> cookies) {
+        HttpResponse<String> page = get(authUrl);
+        Matcher action = Pattern.compile("<form[^>]*id=\"kc-form-login\"[^>]*action=\"([^\"]+)\"").matcher(page.body());
+        if (!action.find()) {   // Keycloak shows an error page or redirects with an error instead
+            String location = page.headers().firstValue("Location").orElse(null);
+            if (location != null) {
+                return location;
+            }
+            Matcher message = Pattern.compile("class=\"instruction\">([^<]*)").matcher(page.body());
+            fail("No login page (HTTP " + page.statusCode() + "): "
+                    + (message.find() ? unescape(message.group(1)).strip() : "is Keycloak running?"));
+        }
+        // Keycloak's cookies are marked Secure; on plain http we send them back by hand.
+        page.headers().allValues("Set-Cookie").forEach(c -> cookies.add(c.split(";", 2)[0]));
+        HttpResponse<String> signedIn = post(unescape(action.group(1)),
+                Map.of("username", USER, "password", USER + "-local-only"), String.join("; ", cookies));
+        if (signedIn.statusCode() != 302) {
+            fail("Sign-in failed for " + USER + " (HTTP " + signedIn.statusCode() + ")");
+        }
+        return signedIn.headers().firstValue("Location").orElseThrow();
+    }
+
+    static void toolsList(String server, String token) {
+        String body = "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\", \"params\": {\"_meta\": {"
+                + "\"io.modelcontextprotocol/protocolVersion\": \"2026-07-28\", "
+                + "\"io.modelcontextprotocol/clientInfo\": {\"name\": \"lab-s05-connect\", \"version\": \"1.0.0\"}, "
+                + "\"io.modelcontextprotocol/clientCapabilities\": {}}}}";
+        HttpResponse<String> reply = send(HttpRequest.newBuilder(URI.create(server + "/mcp"))
+                .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream").header("MCP-Protocol-Version", "2026-07-28")
+                .header("Mcp-Method", "tools/list").POST(HttpRequest.BodyPublishers.ofString(body)).build());
+        long count = Pattern.compile("\"inputSchema\"").matcher(reply.body()).results().count();
+        System.out.println("LedgerGate tools/list: HTTP " + reply.statusCode()
+                + (reply.statusCode() == 200 ? ", " + count + " tools" : ""));
+    }
+
+    static HttpResponse<String> get(String url) {
+        return send(HttpRequest.newBuilder(URI.create(url)).build());
+    }
+
+    static HttpResponse<String> post(String url, Map<String, String> data, String cookies) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form(data)));
+        if (cookies != null && !cookies.isEmpty()) {
+            request.header("Cookie", cookies);
+        }
+        return send(request.build());
+    }
+
+    static HttpResponse<String> send(HttpRequest request) {
+        try {
+            return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+        catch (Exception e) {   // refused, unknown host, timeout: one line, not a stack trace
+            fail("Cannot reach " + request.uri() + ": " + e);
+            return null;
+        }
+    }
+
+    static String form(Map<String, String> data) {
+        return data.entrySet().stream().map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
+                + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8)).collect(Collectors.joining("&"));
+    }
+
+    static Map<String, String> params(URI uri) {
+        Map<String, String> out = new HashMap<>();
+        if (uri.getRawQuery() == null) {
+            return out;
+        }
+        for (String pair : uri.getRawQuery().split("&")) {
+            String[] kv = pair.split("=", 2);
+            out.put(URLDecoder.decode(kv[0], StandardCharsets.UTF_8),
+                    kv.length > 1 ? URLDecoder.decode(kv[1], StandardCharsets.UTF_8) : "");
+        }
+        return out;
+    }
+
+    static String unescape(String text) {
+        return text.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<")
+                .replace("&gt;", ">");
+    }
+
+    // A few lines of JSON reading are enough for these flat documents; no library needed.
+    static String field(String json, String name) {
+        Matcher m = Pattern.compile("\"" + Pattern.quote(name) + "\"\\s*:\\s*\"([^\"]*)\"").matcher(json);
+        return m.find() ? m.group(1).replace("\\/", "/") : null;
+    }
+
+    static boolean bool(String json, String name) {
+        return Pattern.compile("\"" + Pattern.quote(name) + "\"\\s*:\\s*true").matcher(json).find();
+    }
+
+    static List<String> listOf(String json, String name) {
+        Matcher m = Pattern.compile("\"" + Pattern.quote(name) + "\"\\s*:\\s*\\[([^\\]]*)\\]").matcher(json);
+        if (!m.find()) {
+            return List.of();
+        }
+        return Pattern.compile("\"([^\"]*)\"").matcher(m.group(1)).results().map(r -> r.group(1).replace("\\/", "/"))
+                .toList();
+    }
+
+    static String firstOf(String json, String name) {
+        List<String> values = listOf(json, name);
+        return values.isEmpty() ? null : values.get(0);
+    }
+
+    static String random(int bytes) {
+        byte[] value = new byte[bytes];
+        new SecureRandom().nextBytes(value);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(value);
+    }
+
+    static void fail(String message) {
+        System.err.println(message);
+        System.exit(1);
+    }
+}
