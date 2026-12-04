@@ -4,6 +4,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 
+import labs.ledgergate.bank.Account;
 import labs.ledgergate.bank.AccountList;
 import labs.ledgergate.bank.BankData;
 
@@ -31,5 +32,17 @@ public class AccountTools {
     public AccountList listAccounts(
             @McpToolParam(description = "Customer id, for example C-1001", required = true) String customer_id) {
         return new AccountList(bank.accountsOf(customer_id));
+    }
+
+    @McpTool(name = "get_account",
+            title = "Get one account",
+            description = "Get one account: its owner, type, currency, balance and whether it is open or frozen.",
+            generateOutputSchema = true,
+            annotations = @McpTool.McpAnnotations(title = "Get one account",
+                    readOnlyHint = true, destructiveHint = false,
+                    idempotentHint = true, openWorldHint = false))
+    public Account getAccount(
+            @McpToolParam(description = "Account id, for example A-2001", required = true) String account_id) {
+        return bank.account(account_id);
     }
 }

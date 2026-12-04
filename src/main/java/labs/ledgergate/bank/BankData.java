@@ -29,6 +29,14 @@ public class BankData {
         }
     }
 
+    /** One account, or null when there is no such account. */
+    public Account account(String accountId) {
+        JsonNode a = accounts.get(accountId);
+        return a == null ? null : new Account(a.get("account_id").asString(), a.get("customer_id").asString(),
+                a.get("type").asString(), a.get("currency").asString(), a.get("balance").asString(),
+                a.get("status").asString());
+    }
+
     /** The customer's accounts, in account-id order. */
     public List<AccountSummary> accountsOf(String customerId) {
         return accounts.values().stream()
