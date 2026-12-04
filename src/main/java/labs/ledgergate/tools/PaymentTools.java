@@ -21,6 +21,7 @@ import io.modelcontextprotocol.modern.McpSchema.CallToolResult;
 import io.modelcontextprotocol.modern.McpSchema.ClientCapabilities;
 import io.modelcontextprotocol.modern.McpSchema.ElicitFormRequest;
 import io.modelcontextprotocol.modern.McpSchema.ElicitResult;
+import io.modelcontextprotocol.modern.McpSchema.ErrorCodes;
 import io.modelcontextprotocol.modern.McpSchema.InputRequiredResult;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -34,10 +35,11 @@ import labs.ledgergate.bank.Account;
 import labs.ledgergate.bank.BankData;
 import labs.ledgergate.bank.Ledger;
 import labs.ledgergate.bank.Payment;
+import labs.ledgergate.security.SignedInUser;
 
 /**
  * Payment tools: move money between two accounts of the same customer.
- * customer_id is the payer. Until sign-in exists (Section 4) it stands in for the signed-in user.
+ * customer_id is the payer; the caller is the signed-in user (the access token's "sub").
  */
 @Component
 public class PaymentTools {
@@ -106,6 +108,7 @@ public class PaymentTools {
             String reference,
             @McpToolParam(description = "Unique per payment, 8 to 64 letters, digits or dashes; "
                     + "reuse it to retry safely", required = true) String idempotency_key) {
+        // customer_id is not yet tied to the signed-in user: that is authorization, a later step.
         Map<String, String> args = new LinkedHashMap<>();
         args.put("customer_id", customer_id);
         args.put("from_account_id", from_account_id);
@@ -114,6 +117,10 @@ public class PaymentTools {
         args.put("reference", reference);
         args.put("idempotency_key", idempotency_key);
         String digest = requestDigest(args);
+        String caller = SignedInUser.subject(ctx);   // who signed in: the "sub" of the access token
+        if (caller == null) {   // cannot happen over HTTP: /mcp refuses a request without a token
+            throw new McpException(ErrorCodes.INVALID_REQUEST, "make_payment needs a signed-in user");
+        }
         Map<String, Object> answers = ctx.inputResponses();
         if (answers == null || answers.isEmpty()) {
             // Round one, or a client asking again after a lost reply: the idempotency key answers.
@@ -124,10 +131,10 @@ public class PaymentTools {
             checkPayment(args);
             checkKeyUnused(args);
             requireFormElicitation(ctx);
-            return askToConfirm(args, digest);
+            return askToConfirm(args, digest, caller);
         }
         // Round two: the answer is only as good as the state it came with.
-        String nonce = readState(ctx.requestState(), args, digest);
+        String nonce = readState(ctx.requestState(), digest, caller);
         synchronized (doneLock) {   // a confirmation is single-use
             if (!used.add(nonce)) {
                 throw McpException.invalidParams(INVALID_STATE);
@@ -160,7 +167,7 @@ public class PaymentTools {
     }
 
     /** Round one: the question for the user, and a state that names the caller and this exact request. */
-    private CallToolOutcome askToConfirm(Map<String, String> args, String digest) {
+    private CallToolOutcome askToConfirm(Map<String, String> args, String digest, String caller) {
         String currency = bank.account(args.get("from_account_id")).currency();
         String message = "Pay " + args.get("amount") + " " + currency + " from " + args.get("from_account_id")
                 + " to " + args.get("to_account_id") + ", reference \"" + args.get("reference") + "\"?";
@@ -171,7 +178,7 @@ public class PaymentTools {
         Map<String, String> state = new LinkedHashMap<>();
         state.put("kind", "payment");
         state.put("nonce", newNonce());
-        state.put("caller", args.get("customer_id"));
+        state.put("caller", caller);
         state.put("digest", digest);
         // The SDK seals this (integrity, and the 120-second expiry); we check what it says on the retry.
         return InputRequiredResult.builder()
@@ -181,14 +188,14 @@ public class PaymentTools {
     }
 
     /** Round two: the state must be ours, for this caller and this exact request. Returns its nonce. */
-    static String readState(String raw, Map<String, String> args, String digest) {
+    static String readState(String raw, String digest, String caller) {
         boolean ok;
         JsonNode state = null;
         try {
             state = JSON.readTree(raw == null ? "" : raw);
             ok = state != null && state.isObject()
                     && "payment".equals(text(state, "kind"))
-                    && args.get("customer_id").equals(text(state, "caller"))
+                    && caller.equals(text(state, "caller"))
                     && digest.equals(text(state, "digest"))
                     && text(state, "nonce") != null;
         }

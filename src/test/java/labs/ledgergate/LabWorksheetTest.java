@@ -43,6 +43,7 @@ import labs.ledgergate.bank.BankData;
 import labs.ledgergate.bank.Ledger;
 import labs.ledgergate.bank.Transaction;
 import labs.ledgergate.bank.TransactionPage;
+import labs.ledgergate.security.SignedInUser;
 import labs.ledgergate.tools.PaymentTools;
 import labs.ledgergate.tools.RecoverableToolError;
 import labs.ledgergate.tools.TransactionTools;
@@ -233,7 +234,8 @@ class LabWorksheetTest {
 
         @Override
         public McpTransportContext transportContext() {
-            return null;
+            // Dara signed in (the token's "sub"); over HTTP SecurityConfig puts it here.
+            return McpTransportContext.create(Map.of(SignedInUser.SUBJECT, "0d000000-0000-4000-8000-000000001004"));
         }
 
         @Override

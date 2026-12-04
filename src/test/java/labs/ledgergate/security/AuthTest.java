@@ -1,0 +1,151 @@
+package labs.ledgergate.security;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Sign-in: /mcp serves a request only with a valid access token; the health route stays open.
+ * The tokens are made in TestTokens with a key the server reads from a test key set, so no Keycloak runs.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class AuthTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final HttpClient CLIENT = HttpClient.newHttpClient();
+    private static final String META = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","
+            + "\"io.modelcontextprotocol/clientInfo\":{\"name\":\"auth-test\",\"version\":\"1.0.0\"},"
+            + "\"io.modelcontextprotocol/clientCapabilities\":{\"elicitation\":{\"form\":{}}}}";
+    private static final String TOOLS_LIST = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{"
+            + META + "}}";
+
+    @LocalServerPort
+    private int port;
+
+    @DynamicPropertySource
+    static void keys(DynamicPropertyRegistry registry) {
+        registry.add("ledgergate.auth.issuer", () -> TestTokens.ISSUER);
+        registry.add("ledgergate.auth.resource", () -> TestTokens.RESOURCE);
+        registry.add("ledgergate.auth.jwks-url", TestTokens::publishKeys);
+    }
+
+    private HttpResponse<String> post(String body, String method, String name, String token) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .header("MCP-Protocol-Version", "2026-07-28")
+                .header("Mcp-Method", method)
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (name != null) {
+            request.header("Mcp-Name", name);
+        }
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        try {
+            return CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        }
+        catch (IOException | InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private HttpResponse<String> toolsList(String token) {
+        return post(TOOLS_LIST, "tools/list", null, token);
+    }
+
+    @Test
+    void healthNeedsNoToken() throws Exception {
+        HttpResponse<String> reply = CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                + "/healthz")).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, reply.statusCode());
+    }
+
+    @Test
+    void aValidTokenIsAccepted() {
+        HttpResponse<String> reply = toolsList(TestTokens.mint(Map.of()));
+        assertEquals(200, reply.statusCode(), reply.body());
+        assertTrue(reply.body().contains("\"make_payment\""));
+    }
+
+    @Test
+    void noTokenIsRefused() {
+        HttpResponse<String> reply = toolsList(null);
+        assertEquals(401, reply.statusCode());
+        assertTrue(reply.headers().firstValue("WWW-Authenticate").orElse("").startsWith("Bearer "));
+    }
+
+    private static Map<String, Object> claim(String name, Object value) {
+        Map<String, Object> changes = new HashMap<>();
+        changes.put(name, value);
+        return changes;
+    }
+
+    static Stream<Arguments> badTokens() {
+        long now = Instant.now().getEpochSecond();
+        return Stream.of(
+                Arguments.of("signed-by-another-key",
+                        (Supplier<String>) () -> TestTokens.mint(TestTokens.OTHER_KEY, Map.of())),
+                Arguments.of("signature-changed", (Supplier<String>) () -> {
+                    String token = TestTokens.mint(Map.of());
+                    return token.substring(0, token.length() - 4) + "AAAA";
+                }),
+                Arguments.of("another-issuer", (Supplier<String>) () -> TestTokens.mint(
+                        claim("iss", "http://127.0.0.1:8180/realms/ledgergate"))),
+                Arguments.of("expired", (Supplier<String>) () -> TestTokens.mint(claim("exp", now - 60))),
+                Arguments.of("no-expiry", (Supplier<String>) () -> TestTokens.mint(claim("exp", null))),
+                Arguments.of("no-subject", (Supplier<String>) () -> TestTokens.mint(claim("sub", null))),
+                Arguments.of("hs256", (Supplier<String>) () -> TestTokens.mintHs256(
+                        "a shared secret is not Keycloak's key, 32+ bytes long")),
+                Arguments.of("alg-none", (Supplier<String>) TestTokens::unsigned),
+                Arguments.of("hs256-with-the-public-key", (Supplier<String>) TestTokens::signedWithThePublicKey),
+                Arguments.of("malformed", (Supplier<String>) () -> "not-a-token"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("badTokens")
+    void aBadTokenIsRefused(String name, Supplier<String> token) {
+        assertEquals(401, toolsList(token.get()).statusCode());
+    }
+
+    // --- The payment's state now names the signed-in user (the token's "sub"), not the customer_id argument.
+
+    private static final String PAY = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{"
+            + "\"name\":\"make_payment\",\"arguments\":{\"customer_id\":\"C-1004\",\"from_account_id\":\"A-2006\","
+            + "\"to_account_id\":\"A-2007\",\"amount\":\"1.00\",\"reference\":\"Auth test\","
+            + "\"idempotency_key\":\"auth-test-0001\"}," + META + "%s}}";
+
+    @Test
+    void aConfirmationFromAnotherSignedInUserIsRefused() {
+        JsonNode first = JSON.readTree(post(PAY.formatted(""), "tools/call", "make_payment",
+                TestTokens.mint(Map.of())).body());                         // Dara is asked to confirm
+        String state = first.get("result").get("requestState").asString();
+        String answer = ",\"inputResponses\":{\"confirm\":{\"action\":\"accept\",\"content\":{\"confirm\":true}}},"
+                + "\"requestState\":" + JSON.writeValueAsString(state);
+        JsonNode reply = JSON.readTree(post(PAY.formatted(answer), "tools/call", "make_payment",
+                TestTokens.mint(claim("sub", TestTokens.ADA))).body());     // Ada sends Dara's confirmation
+        assertEquals(-32602, reply.get("error").get("code").asInt());
+        assertEquals("Invalid or expired requestState", reply.get("error").get("message").asString());
+    }
+}

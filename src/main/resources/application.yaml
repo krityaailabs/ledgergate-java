@@ -20,3 +20,10 @@ spring:
           request-state-secret: ${LEDGERGATE_REQUEST_STATE_SECRET:}
           # A confirmation is valid for a short time only (120 s; the same on both tracks).
           request-state-ttl: ${LEDGERGATE_REQUEST_STATE_TTL_SECONDS:120}s
+
+# Section 4: who issues LedgerGate's tokens, LedgerGate's own address, and where Keycloak's public keys are.
+ledgergate:
+  auth:
+    issuer: ${LEDGERGATE_AUTH_ISSUER:http://localhost:8180/realms/ledgergate}
+    resource: ${LEDGERGATE_RESOURCE_URL:http://localhost:8080/mcp}
+    jwks-url: ${LEDGERGATE_JWKS_URL:http://localhost:8180/realms/ledgergate/protocol/openid-connect/certs}

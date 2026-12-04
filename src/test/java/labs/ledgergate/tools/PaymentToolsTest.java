@@ -21,12 +21,16 @@ import org.springframework.ai.mcp.annotation.context.McpModernRequestContext;
 
 import labs.ledgergate.bank.BankData;
 import labs.ledgergate.bank.Ledger;
+import labs.ledgergate.security.SignedInUser;
 
 /**
  * Our own checks on the payment state and the idempotency records. The Java SDK binds no arguments into
  * its sealed state, so these checks are all that stands between a confirmation and a different payment.
  */
 class PaymentToolsTest {
+
+    static final String DARA = "0d000000-0000-4000-8000-000000001004";   // the signed-in user: the token's "sub"
+    static final String ADA = "0d000000-0000-4000-8000-000000001001";
 
     private static Map<String, String> args(String customer, String amount) {
         Map<String, String> args = new LinkedHashMap<>();
@@ -45,7 +49,7 @@ class PaymentToolsTest {
     }
 
     private static void refused(String raw, Map<String, String> args, String digest) {
-        McpException e = assertThrows(McpException.class, () -> PaymentTools.readState(raw, args, digest));
+        McpException e = assertThrows(McpException.class, () -> PaymentTools.readState(raw, digest, DARA));
         assertEquals(ErrorCodes.INVALID_PARAMS, e.error().code());
         assertEquals("Invalid or expired requestState", e.error().message());
     }
@@ -54,28 +58,29 @@ class PaymentToolsTest {
     void aStateForThisCallerAndRequestIsAccepted() {
         Map<String, String> a = args("C-1004", "1.00");
         String digest = PaymentTools.requestDigest(a);
-        assertEquals("abc", PaymentTools.readState(state("payment", "C-1004", digest), a, digest));
+        assertEquals("abc", PaymentTools.readState(state("payment", DARA, digest), digest, DARA));
     }
 
     @Test
     void aStateForAnotherRequestIsRefused() {
         Map<String, String> a = args("C-1004", "2.00");
         String other = PaymentTools.requestDigest(args("C-1004", "1.00"));
-        refused(state("payment", "C-1004", other), a, PaymentTools.requestDigest(a));
+        refused(state("payment", DARA, other), a, PaymentTools.requestDigest(a));
     }
 
     @Test
     void aStateForAnotherCallerIsRefused() {
         Map<String, String> a = args("C-1004", "1.00");
         String digest = PaymentTools.requestDigest(a);
-        refused(state("payment", "C-1001", digest), a, digest);
+        refused(state("payment", ADA, digest), a, digest);       // confirmed by another signed-in user
+        refused(state("payment", "C-1004", digest), a, digest);  // the Section 3 stand-in is not a user
     }
 
     @Test
     void aStateOfAnotherKindIsRefused() {
         Map<String, String> a = args("C-1004", "1.00");
         String digest = PaymentTools.requestDigest(a);
-        refused(state("appointment", "C-1004", digest), a, digest);
+        refused(state("appointment", DARA, digest), a, digest);
         refused("not json", a, digest);
         refused(null, a, digest);
     }
@@ -153,7 +158,7 @@ class PaymentToolsTest {
 
         @Override
         public McpTransportContext transportContext() {
-            return null;
+            return McpTransportContext.create(Map.of(SignedInUser.SUBJECT, DARA));   // Dara signed in
         }
 
         @Override
