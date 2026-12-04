@@ -16,6 +16,11 @@ import labs.ledgergate.bank.BankData;
 @Component
 public class AccountTools {
 
+    // Errors a model can act on: say what was wrong and what to do next (lecture 2.6).
+    static final String UNKNOWN_CUSTOMER = "Unknown customer '%s'. Customer ids look like C-1001.";
+    static final String UNKNOWN_ACCOUNT =
+            "Unknown account '%s'. Call list_accounts with the customer id to see their accounts.";
+
     private final BankData bank;
 
     public AccountTools(BankData bank) {
@@ -31,6 +36,9 @@ public class AccountTools {
                     idempotentHint = true, openWorldHint = false))
     public AccountList listAccounts(
             @McpToolParam(description = "Customer id, for example C-1001", required = true) String customer_id) {
+        if (!bank.hasCustomer(customer_id)) {
+            throw new RecoverableToolError(UNKNOWN_CUSTOMER.formatted(customer_id));
+        }
         return new AccountList(bank.accountsOf(customer_id));
     }
 
@@ -43,6 +51,10 @@ public class AccountTools {
                     idempotentHint = true, openWorldHint = false))
     public Account getAccount(
             @McpToolParam(description = "Account id, for example A-2001", required = true) String account_id) {
-        return bank.account(account_id);
+        Account found = bank.account(account_id);
+        if (found == null) {
+            throw new RecoverableToolError(UNKNOWN_ACCOUNT.formatted(account_id));
+        }
+        return found;
     }
 }

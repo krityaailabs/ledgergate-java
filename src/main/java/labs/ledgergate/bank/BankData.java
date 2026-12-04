@@ -29,6 +29,10 @@ public class BankData {
         }
     }
 
+    public boolean hasCustomer(String customerId) {
+        return customers.containsKey(customerId);
+    }
+
     /** One account, or null when there is no such account. */
     public Account account(String accountId) {
         JsonNode a = accounts.get(accountId);
