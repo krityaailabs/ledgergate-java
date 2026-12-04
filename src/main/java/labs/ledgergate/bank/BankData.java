@@ -1,0 +1,40 @@
+package labs.ledgergate.bank;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The bank's synthetic data, loaded from bank.json, the same file the Python track ships. */
+@Component
+public class BankData {
+
+    private final Map<String, JsonNode> customers = new LinkedHashMap<>();
+    private final Map<String, JsonNode> accounts = new LinkedHashMap<>();
+
+    public BankData() {
+        try (InputStream in = BankData.class.getResourceAsStream("/bank.json")) {
+            JsonNode root = JsonMapper.builder().build().readTree(in);
+            root.get("customers").forEach(c -> customers.put(c.get("customer_id").asString(), c));
+            root.get("accounts").forEach(a -> accounts.put(a.get("account_id").asString(), a));
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException("bank.json could not be read", e);
+        }
+    }
+
+    /** The customer's accounts, in account-id order. */
+    public List<AccountSummary> accountsOf(String customerId) {
+        return accounts.values().stream()
+                .filter(a -> a.get("customer_id").asString().equals(customerId))
+                .map(a -> new AccountSummary(a.get("account_id").asString(), a.get("type").asString(),
+                        a.get("currency").asString(), a.get("balance").asString()))
+                .toList();
+    }
+}
