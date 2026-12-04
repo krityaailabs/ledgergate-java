@@ -1,0 +1,174 @@
+package labs.ledgergate.tools;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.modern.McpException;
+import io.modelcontextprotocol.modern.McpSchema.CallToolOutcome;
+import io.modelcontextprotocol.modern.McpSchema.ClientCapabilities;
+import io.modelcontextprotocol.modern.McpSchema.ElicitResult;
+import io.modelcontextprotocol.modern.McpSchema.ErrorCodes;
+import io.modelcontextprotocol.modern.McpSchema.Implementation;
+import io.modelcontextprotocol.modern.McpSchema.InputRequiredResult;
+import io.modelcontextprotocol.modern.server.McpRequestContext;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.mcp.annotation.context.McpModernRequestContext;
+
+import labs.ledgergate.bank.BankData;
+import labs.ledgergate.bank.Ledger;
+
+/**
+ * Our own checks on the payment state and the idempotency records. The Java SDK binds no arguments into
+ * its sealed state, so these checks are all that stands between a confirmation and a different payment.
+ */
+class PaymentToolsTest {
+
+    private static Map<String, String> args(String customer, String amount) {
+        Map<String, String> args = new LinkedHashMap<>();
+        args.put("customer_id", customer);
+        args.put("from_account_id", "A-2006");
+        args.put("to_account_id", "A-2007");
+        args.put("amount", amount);
+        args.put("reference", "Unit test");
+        args.put("idempotency_key", "unit-test-key");
+        return args;
+    }
+
+    private static String state(String kind, String caller, String digest) {
+        return "{\"kind\":\"" + kind + "\",\"nonce\":\"abc\",\"caller\":\"" + caller + "\",\"digest\":\"" + digest
+                + "\"}";
+    }
+
+    private static void refused(String raw, Map<String, String> args, String digest) {
+        McpException e = assertThrows(McpException.class, () -> PaymentTools.readState(raw, args, digest));
+        assertEquals(ErrorCodes.INVALID_PARAMS, e.error().code());
+        assertEquals("Invalid or expired requestState", e.error().message());
+    }
+
+    @Test
+    void aStateForThisCallerAndRequestIsAccepted() {
+        Map<String, String> a = args("C-1004", "1.00");
+        String digest = PaymentTools.requestDigest(a);
+        assertEquals("abc", PaymentTools.readState(state("payment", "C-1004", digest), a, digest));
+    }
+
+    @Test
+    void aStateForAnotherRequestIsRefused() {
+        Map<String, String> a = args("C-1004", "2.00");
+        String other = PaymentTools.requestDigest(args("C-1004", "1.00"));
+        refused(state("payment", "C-1004", other), a, PaymentTools.requestDigest(a));
+    }
+
+    @Test
+    void aStateForAnotherCallerIsRefused() {
+        Map<String, String> a = args("C-1004", "1.00");
+        String digest = PaymentTools.requestDigest(a);
+        refused(state("payment", "C-1001", digest), a, digest);
+    }
+
+    @Test
+    void aStateOfAnotherKindIsRefused() {
+        Map<String, String> a = args("C-1004", "1.00");
+        String digest = PaymentTools.requestDigest(a);
+        refused(state("appointment", "C-1004", digest), a, digest);
+        refused("not json", a, digest);
+        refused(null, a, digest);
+    }
+
+    // --- idempotency records (review M1) ---------------------------------------------------
+
+    private final BankData bank = new BankData();
+    private final PaymentTools tools = new PaymentTools(bank, new Ledger(bank));
+
+    private CallToolOutcome pay(String customer, String from, String to, String amount, String key,
+            Map<String, Object> answers, String state) {
+        return tools.makePayment(new TestContext(answers, state), customer, from, to, amount, "Unit test", key);
+    }
+
+    private static String stateOf(CallToolOutcome outcome) {
+        return assertInstanceOf(InputRequiredResult.class, outcome).requestState();
+    }
+
+    private static Map<String, Object> answer(ElicitResult result) {
+        return Map.of("confirm", result);
+    }
+
+    @Test
+    void aDeclineWithAKeyUsedForAnotherPaymentIsRefused() {
+        String first = stateOf(pay("C-1004", "A-2006", "A-2007", "3.00", "unit-key-m1a", Map.of(), null));
+        String second = stateOf(pay("C-1004", "A-2006", "A-2007", "4.00", "unit-key-m1a", Map.of(), null));
+        pay("C-1004", "A-2006", "A-2007", "3.00", "unit-key-m1a",
+                answer(ElicitResult.accept(Map.of("confirm", true))), first);
+        // Not the other payment's "completed" result: a tool error the model can act on.
+        RecoverableToolError e = assertThrows(RecoverableToolError.class, () -> pay("C-1004", "A-2006", "A-2007",
+                "4.00", "unit-key-m1a", answer(ElicitResult.decline()), second));
+        assertEquals("This idempotency key was already used for a different payment.", e.getMessage());
+    }
+
+    @Test
+    void anotherCustomersKeyIsADifferentKey() {
+        String state = stateOf(pay("C-1004", "A-2006", "A-2007", "5.00", "unit-key-m1b", Map.of(), null));
+        pay("C-1004", "A-2006", "A-2007", "5.00", "unit-key-m1b",
+                answer(ElicitResult.accept(Map.of("confirm", true))), state);
+        // C-1001 uses the same key for its own payment: it is asked to confirm, and sees nothing of C-1004's.
+        assertInstanceOf(InputRequiredResult.class,
+                pay("C-1001", "A-2001", "A-2002", "5.00", "unit-key-m1b", Map.of(), null));
+    }
+
+    /** The request context of a client that can show forms: its answers and the state. */
+    private record TestContext(Map<String, Object> inputResponses, String requestState)
+            implements McpModernRequestContext {
+
+        @Override
+        public McpRequestContext context() {
+            return null;
+        }
+
+        @Override
+        public String protocolVersion() {
+            return "2026-07-28";
+        }
+
+        @Override
+        public ClientCapabilities clientCapabilities() {
+            return ClientCapabilities.builder()
+                    .elicitation(new ClientCapabilities.Elicitation(new ClientCapabilities.Elicitation.Form(), null))
+                    .build();
+        }
+
+        @Override
+        public Implementation clientInfo() {
+            return null;
+        }
+
+        @Override
+        public Map<String, Object> requestMeta() {
+            return Map.of();
+        }
+
+        @Override
+        public McpTransportContext transportContext() {
+            return null;
+        }
+
+        @Override
+        public Object progressToken() {
+            return null;
+        }
+
+        @Override
+        public boolean isRetry() {
+            return !inputResponses.isEmpty() || requestState != null;
+        }
+
+        @Override
+        public <T> T inputResponse(String key, Class<T> type) {
+            return type.cast(inputResponses.get(key));
+        }
+    }
+}

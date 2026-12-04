@@ -18,3 +18,5 @@ spring:
           list-cache-scope: PUBLIC
           # Every copy of the server must share this key, or a retry that reaches another copy fails.
           request-state-secret: ${LEDGERGATE_REQUEST_STATE_SECRET:}
+          # A confirmation is valid for a short time only (120 s; the same on both tracks).
+          request-state-ttl: ${LEDGERGATE_REQUEST_STATE_TTL_SECONDS:120}s

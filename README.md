@@ -25,7 +25,7 @@ Stop everything with `docker compose down`.
 
 ```
 ./mvnw test -Dtest=LedgerGateApplicationTest
-./mvnw test -Dtest=LabWorksheetTest -Dlab=s02
+./mvnw test -Dtest=LabWorksheetTest -Dlab=s03
 ./mvnw spring-boot:run
 ```
 
@@ -43,6 +43,8 @@ A fresh clone is on `main`, which is the Section 0 start state. The finished sta
 | `s01` | Section 1 lab done |
 | `s02-start` | Section 2 lab not done: `list_transactions` does not page yet (`TODO(lab s02)`) and `labs/s02/answers.json` is empty |
 | `s02` | Section 2 lab done: paging works and the worksheet is filled in |
+| `s03-start` | Section 3 lab not done: a payment confirmation can be used twice (`TODO(lab s03)`) and `labs/s03/answers.json` is empty |
+| `s03` | Section 3 lab done: a confirmation works once and the worksheet is filled in |
 
 From Section 1 on, start each lab on your own branch: `git switch --detach sNN-start`, then `git switch -c my-sNN`. Commit your worksheet before you switch to the next tag. A finish tag holds a filled-in worksheet. It is the answer key, so open it after you have tried.
 
@@ -59,5 +61,7 @@ From Section 1 on, start each lab on your own branch: `git switch --detach sNN-s
 - `labs.ledgergate.bank` holds the bank's synthetic data (`src/main/resources/bank.json`, shared with the Python track) and its records.
 - `labs.ledgergate.tools` holds the tools, one class per area: `BranchTools`, `AccountTools`, `TransactionTools`.
 - `labs.ledgergate.web` holds the plain HTTP health check.
+
+**Section 3 (tool design for agents):** `make_payment` moves money between two accounts. It takes a required `idempotency_key`, so a retry with the same key pays once; it is marked destructive; it asks the user to confirm with an input-required result, and the confirmation is bound to the caller and the exact request, expires after 120 seconds (`LEDGERGATE_REQUEST_STATE_TTL_SECONDS`) and works once. Until sign-in arrives in Section 4, the caller is the `customer_id` argument. Payments use customer `C-1004`. Idempotency records and used confirmations live in the server process, so they hold for one copy only.
 
 All data is synthetic. LedgerGate is not a real bank.

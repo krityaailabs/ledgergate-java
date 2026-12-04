@@ -17,18 +17,33 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
 
+import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.modern.McpException;
+import io.modelcontextprotocol.modern.McpSchema.CallToolOutcome;
+import io.modelcontextprotocol.modern.McpSchema.CallToolResult;
+import io.modelcontextprotocol.modern.McpSchema.ClientCapabilities;
+import io.modelcontextprotocol.modern.McpSchema.ElicitResult;
+import io.modelcontextprotocol.modern.McpSchema.ErrorCodes;
+import io.modelcontextprotocol.modern.McpSchema.Implementation;
+import io.modelcontextprotocol.modern.McpSchema.InputRequiredResult;
+import io.modelcontextprotocol.modern.server.McpRequestContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.ai.mcp.annotation.context.McpModernRequestContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import labs.ledgergate.bank.BankData;
+import labs.ledgergate.bank.Ledger;
 import labs.ledgergate.bank.Transaction;
 import labs.ledgergate.bank.TransactionPage;
+import labs.ledgergate.tools.PaymentTools;
 import labs.ledgergate.tools.RecoverableToolError;
 import labs.ledgergate.tools.TransactionTools;
 
@@ -131,5 +146,109 @@ class LabWorksheetTest {
         RecoverableToolError error = assertThrows(RecoverableToolError.class,
                 () -> TOOLS.listTransactions("A-2002", null, cursor));
         assertEquals("This cursor is not valid for this account. Start again without a cursor.", error.getMessage());
+    }
+
+    // --- Section 3 lab: a payment confirmation is single-use ----------------------------
+    // These call make_payment directly, as a client would: first without answers, then with the
+    // confirmation and the requestState the first call gave. At tag s03-start the first one fails by design.
+
+    private static final BankData S03_BANK = new BankData();
+    private static final PaymentTools PAYMENTS = new PaymentTools(S03_BANK, new Ledger(S03_BANK));
+
+    private static void onlyForS03() {
+        String only = System.getProperty("lab", "");
+        assumeTrue(only.isEmpty() || only.equals("s03"));
+    }
+
+    private static CallToolOutcome pay(String key, Map<String, Object> answers, String state) {
+        return PAYMENTS.makePayment(new LabContext(answers, state), "C-1004", "A-2006", "A-2007", "1.00",
+                "Lab check", key);
+    }
+
+    private static String askFirst(String key) {
+        return ((InputRequiredResult) pay(key, Map.of(), null)).requestState();
+    }
+
+    private static Map<String, Object> confirm() {
+        return Map.of("confirm", ElicitResult.accept(Map.of("confirm", true)));
+    }
+
+    private static Object field(CallToolOutcome outcome, String name) {
+        return ((Map<?, ?>) ((CallToolResult) outcome).structuredContent()).get(name);
+    }
+
+    @Test
+    void s03AConfirmationWorksOnce() {
+        onlyForS03();
+        String key = "lab-" + UUID.randomUUID().toString().substring(0, 10);
+        String state = askFirst(key);
+        assertEquals("completed", field(pay(key, confirm(), state), "status"));
+        // The same confirmation, sent again.
+        McpException again = assertThrows(McpException.class, () -> pay(key, confirm(), state),
+                "the same confirmation was accepted a second time");
+        assertEquals(ErrorCodes.INVALID_PARAMS, again.error().code());
+    }
+
+    @Test
+    void s03TheSameKeyPaysOnce() {
+        onlyForS03();
+        String key = "lab-" + UUID.randomUUID().toString().substring(0, 10);
+        String state = askFirst(key);
+        Object paid = field(pay(key, confirm(), state), "payment_id");
+        String balance = S03_BANK.account("A-2006").balance();
+        assertEquals(paid, field(pay(key, Map.of(), null), "payment_id"));   // a client retry
+        assertEquals(balance, S03_BANK.account("A-2006").balance());
+    }
+
+    /** The request context a client that can show forms would bring: its answers and the state. */
+    private record LabContext(Map<String, Object> inputResponses, String requestState)
+            implements McpModernRequestContext {
+
+        @Override
+        public McpRequestContext context() {
+            return null;
+        }
+
+        @Override
+        public String protocolVersion() {
+            return "2026-07-28";
+        }
+
+        @Override
+        public ClientCapabilities clientCapabilities() {
+            return ClientCapabilities.builder()
+                    .elicitation(new ClientCapabilities.Elicitation(new ClientCapabilities.Elicitation.Form(), null))
+                    .build();
+        }
+
+        @Override
+        public Implementation clientInfo() {
+            return null;
+        }
+
+        @Override
+        public Map<String, Object> requestMeta() {
+            return Map.of();
+        }
+
+        @Override
+        public McpTransportContext transportContext() {
+            return null;
+        }
+
+        @Override
+        public Object progressToken() {
+            return null;
+        }
+
+        @Override
+        public boolean isRetry() {
+            return !inputResponses.isEmpty() || requestState != null;
+        }
+
+        @Override
+        public <T> T inputResponse(String key, Class<T> type) {
+            return type.cast(inputResponses.get(key));
+        }
     }
 }

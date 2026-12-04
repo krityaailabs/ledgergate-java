@@ -4,15 +4,29 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
+import io.modelcontextprotocol.modern.McpException;
+import io.modelcontextprotocol.modern.McpSchema.CallToolOutcome;
+import io.modelcontextprotocol.modern.McpSchema.CallToolResult;
+import io.modelcontextprotocol.modern.McpSchema.ClientCapabilities;
+import io.modelcontextprotocol.modern.McpSchema.ElicitFormRequest;
+import io.modelcontextprotocol.modern.McpSchema.ElicitResult;
+import io.modelcontextprotocol.modern.McpSchema.InputRequiredResult;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.springframework.ai.mcp.annotation.context.McpModernRequestContext;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import labs.ledgergate.bank.Account;
 import labs.ledgergate.bank.BankData;
@@ -38,6 +52,10 @@ public class PaymentTools {
 
     private static final Pattern AMOUNT = Pattern.compile("[0-9]+\\.[0-9]{2}");   // ASCII digits only
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9-]{8,64}");
+    // The same text the SDKs use, so a caller learns nothing about which check failed.
+    static final String INVALID_STATE = "Invalid or expired requestState";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     /** What a key was used for: the request digest and the result. */
     private record Done(String digest, Payment result) {
@@ -62,16 +80,17 @@ public class PaymentTools {
 
     @McpTool(name = "make_payment",
             title = "Make a payment",
-            description = "Move money from one of the customer's accounts to another account. "
-                    + "Use it only when the customer has asked to pay. Pass the same idempotency_key when you "
-                    + "retry the same payment, and it is made once.",
-            generateOutputSchema = true,
+            description = "Move money from one of the customer's accounts to another account, after the user "
+                    + "confirms. Use it only when the customer has asked to pay. Pass the same idempotency_key "
+                    + "when you retry the same payment, and it is made once.",
+            // The method answers Payment or input-required, so Spring AI makes no output schema from its
+            // return type; PaymentOutputSchema adds the schema of Payment.
             // Hints for the client, not guarantees: money leaving an account cannot be undone (destructive),
             // and the same idempotency_key makes the same payment once (idempotent).
             annotations = @McpTool.McpAnnotations(title = "Make a payment",
                     readOnlyHint = false, destructiveHint = true,
                     idempotentHint = true, openWorldHint = false))
-    public Payment makePayment(
+    public CallToolOutcome makePayment(McpModernRequestContext ctx,
             @McpToolParam(description = "The customer making the payment, for example C-1004", required = true)
             String customer_id,
             @McpToolParam(description = "Account the money leaves; it must be the customer's", required = true)
@@ -91,13 +110,105 @@ public class PaymentTools {
         args.put("reference", reference);
         args.put("idempotency_key", idempotency_key);
         String digest = requestDigest(args);
+        Map<String, Object> answers = ctx.inputResponses();
+        if (answers == null || answers.isEmpty()) {
+            // Round one, or a client asking again after a lost reply: the idempotency key answers.
+            Payment earlier = earlierResult(args, digest);
+            if (earlier != null) {
+                return result(earlier);
+            }
+            checkPayment(args);
+            checkKeyUnused(args);
+            requireFormElicitation(ctx);
+            return askToConfirm(args, digest);
+        }
+        // Round two: the answer is only as good as the state it came with.
+        String nonce = readState(ctx.requestState(), args, digest);
+        // TODO(lab s03): a confirmation is single-use. Refuse this nonce if it was used before
+        // (the same error as readState), and record it as used.
+        ElicitResult answer = ctx.inputResponse("confirm", ElicitResult.class);
+        boolean confirmed = answer != null && answer.action() == ElicitResult.Action.ACCEPT
+                && answer.content() != null && Boolean.TRUE.equals(answer.content().get("confirm"));
         synchronized (doneLock) {
             Payment earlier = earlierResult(args, digest);
             if (earlier != null) {
-                return earlier;
+                return result(earlier);
             }
-            return execute(args, digest);
+            if (!confirmed) {
+                return result(remember(args, digest, new Payment(null, "cancelled", from_account_id,
+                        to_account_id, amount, bank.account(from_account_id).currency(), reference, null)));
+            }
+            return result(execute(args, digest));
         }
+    }
+
+    /** Refuse to ask the user anything unless the client said it can show a form (-32021). */
+    private static void requireFormElicitation(McpModernRequestContext ctx) {
+        ClientCapabilities declared = ctx.clientCapabilities();
+        if (declared == null || !declared.supportsElicitationForm()) {
+            throw McpException.missingClientCapability(ClientCapabilities.builder()
+                    .elicitation(new ClientCapabilities.Elicitation(new ClientCapabilities.Elicitation.Form(), null))
+                    .build());
+        }
+    }
+
+    /** Round one: the question for the user, and a state that names the caller and this exact request. */
+    private CallToolOutcome askToConfirm(Map<String, String> args, String digest) {
+        String currency = bank.account(args.get("from_account_id")).currency();
+        String message = "Pay " + args.get("amount") + " " + currency + " from " + args.get("from_account_id")
+                + " to " + args.get("to_account_id") + ", reference \"" + args.get("reference") + "\"?";
+        Map<String, Object> schema = Map.of(
+                "type", "object",
+                "properties", Map.of("confirm", Map.of("type", "boolean", "title", "Confirm the payment")),
+                "required", List.of("confirm"));
+        Map<String, String> state = new LinkedHashMap<>();
+        state.put("kind", "payment");
+        state.put("nonce", newNonce());
+        state.put("caller", args.get("customer_id"));
+        state.put("digest", digest);
+        // The SDK seals this (integrity, and the 120-second expiry); we check what it says on the retry.
+        return InputRequiredResult.builder()
+                .elicit("confirm", ElicitFormRequest.builder(message, schema).build())
+                .requestState(JSON.writeValueAsString(state))
+                .build();
+    }
+
+    /** Round two: the state must be ours, for this caller and this exact request. Returns its nonce. */
+    static String readState(String raw, Map<String, String> args, String digest) {
+        boolean ok;
+        JsonNode state = null;
+        try {
+            state = JSON.readTree(raw == null ? "" : raw);
+            ok = state != null && state.isObject()
+                    && "payment".equals(text(state, "kind"))
+                    && args.get("customer_id").equals(text(state, "caller"))
+                    && digest.equals(text(state, "digest"))
+                    && text(state, "nonce") != null;
+        }
+        catch (JacksonException e) {
+            ok = false;
+        }
+        if (!ok) {
+            throw McpException.invalidParams(INVALID_STATE);
+        }
+        return text(state, "nonce");
+    }
+
+    /** A string field, or null when it is missing or not a string. */
+    private static String text(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value != null && value.isString() ? value.asString() : null;
+    }
+
+    private static String newNonce() {
+        byte[] bytes = new byte[16];
+        RANDOM.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
+    }
+
+    /** A payment as a tool result; the SDK checks it against the output schema and adds the text copy. */
+    private static CallToolResult result(Payment payment) {
+        return CallToolResult.builder().structuredContent(JSON.convertValue(payment, Map.class)).build();
     }
 
     /** SHA-256 of the tool name and every argument except the idempotency key, as canonical JSON. */
