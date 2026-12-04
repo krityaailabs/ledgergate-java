@@ -28,7 +28,9 @@ public class TransactionTools {
 
     @McpTool(name = "list_transactions",
             title = "List an account's transactions",
-            description = "List an account's transactions, newest first, one page at a time.",
+            description = "An account's transactions, newest first, one page at a time. "
+                    + "Use it when the customer asks what was paid in or out. Pass the account id. "
+                    + "To read on, pass the next_cursor from the previous page; it is null on the last page.",
             generateOutputSchema = true,
             annotations = @McpTool.McpAnnotations(title = "List an account's transactions",
                     readOnlyHint = true, destructiveHint = false,

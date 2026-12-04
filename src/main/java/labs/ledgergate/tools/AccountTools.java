@@ -29,7 +29,9 @@ public class AccountTools {
 
     @McpTool(name = "list_accounts",
             title = "List a customer's accounts",
-            description = "List the accounts of one customer, with each account's type, currency and balance.",
+            description = "List one customer's accounts, with each account's type, currency and balance. "
+                    + "Use it first when you know the customer but not the account. "
+                    + "Pass the customer id, for example C-1001.",
             generateOutputSchema = true,
             annotations = @McpTool.McpAnnotations(title = "List a customer's accounts",
                     readOnlyHint = true, destructiveHint = false,
@@ -44,7 +46,9 @@ public class AccountTools {
 
     @McpTool(name = "get_account",
             title = "Get one account",
-            description = "Get one account: its owner, type, currency, balance and whether it is open or frozen.",
+            description = "One account in full: owner, type, currency, balance, and whether it is open or frozen. "
+                    + "Use it when you have an account id and need its balance or status. "
+                    + "Pass the account id, for example A-2001.",
             generateOutputSchema = true,
             annotations = @McpTool.McpAnnotations(title = "Get one account",
                     readOnlyHint = true, destructiveHint = false,

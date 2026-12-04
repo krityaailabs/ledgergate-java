@@ -35,7 +35,9 @@ public class BranchTools {
 
     @McpTool(name = "get_branch_hours",
             title = "Get branch opening hours",
-            description = "Look up the opening hours of one LedgerGate branch by its branch code.",
+            description = "Opening hours of one LedgerGate branch: weekday times and whether it opens on Saturday. "
+                    + "Use it when the customer asks when a branch is open. "
+                    + "Pass the branch code, for example LG-001.",
             generateOutputSchema = true,
             annotations = @McpTool.McpAnnotations(title = "Get branch opening hours",
                     readOnlyHint = true, destructiveHint = false,
@@ -47,7 +49,9 @@ public class BranchTools {
 
     @McpTool(name = "book_branch_appointment",
             title = "Book a branch appointment",
-            description = "Book an appointment at a LedgerGate branch. The user is asked to confirm first.",
+            description = "Book an appointment at a LedgerGate branch, about a topic the customer names. "
+                    + "The user is asked to confirm before anything is booked. "
+                    + "Pass the branch code and the topic.",
             requiredCapabilities = McpClientCapability.ELICITATION_FORM,
             annotations = @McpTool.McpAnnotations(title = "Book a branch appointment",
                     readOnlyHint = false, destructiveHint = false,
