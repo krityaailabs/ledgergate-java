@@ -22,6 +22,8 @@ import java.util.stream.Collectors;
  *
  *     java labs/s05/Connect.java pre-registered     the bank's own client, set up in Keycloak by an admin
  *     java labs/s05/Connect.java cimd               Budget Helper, known by the URL of its metadata document
+ *     java labs/s05/Connect.java dcr                Budget Helper registers itself first (deprecated route)
+ *     java labs/s05/Connect.java auto               the first route that applies, in the spec's order
  *
  * It does what an MCP client does and plays the browser too:
  *   1. read LedgerGate's metadata (RFC 9728) and its authorization server's metadata (RFC 8414), and see which
@@ -43,7 +45,7 @@ public class Connect {
     static final Map<String, String> PRE_REGISTERED = Map.of("http://localhost:8180/realms/ledgergate", "ledgergate-lab");
     // Budget Helper's metadata document. Its URL is its client ID (Client ID Metadata Documents).
     static final String CIMD_CLIENT_ID = "http://client-site/budget-helper.json";
-    static final List<String> ROUTES = List.of("pre-registered", "cimd");
+    static final List<String> ROUTES = List.of("pre-registered", "cimd", "dcr", "auto");
     static final HttpClient HTTP = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     /**
@@ -61,9 +63,26 @@ public class Connect {
         return null;
     }
 
+    /**
+     * The spec's order: a pre-registered client ID for this issuer, then CIMD if the server says it supports it,
+     * then Dynamic Client Registration if it has an endpoint. Null: ask the user for a client ID.
+     */
+    static String chooseRoute(String issuer, String authServer) {
+        if (PRE_REGISTERED.containsKey(issuer)) {
+            return "pre-registered";
+        }
+        if (bool(authServer, "client_id_metadata_document_supported")) {
+            return "cimd";
+        }
+        if (field(authServer, "registration_endpoint") != null) {
+            return "dcr";
+        }
+        return null;
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length != 1 || !ROUTES.contains(args[0])) {
-            fail("usage: java labs/s05/Connect.java pre-registered|cimd");
+            fail("usage: java labs/s05/Connect.java pre-registered|cimd|dcr|auto");
         }
         String route = args[0];
         String server = System.getenv().getOrDefault("LEDGERGATE_URL", "http://localhost:8080").replaceAll("/+$", "");
@@ -106,6 +125,12 @@ public class Connect {
         System.out.println("  registration_endpoint: " + (registration == null ? "none" : registration));
         String scope = String.join(" ", listOf(resource, "scopes_supported"));
         // 2. A client ID, by the route asked for.
+        if (route.equals("auto")) {
+            route = chooseRoute(issuer, authServer);
+            if (route == null) {
+                fail("No route applies: enter a client ID by hand");
+            }
+        }
         System.out.println("Route: " + route);
         String clientId;
         if (route.equals("pre-registered")) {
@@ -114,11 +139,14 @@ public class Connect {
             }
             clientId = PRE_REGISTERED.get(issuer);
         }
-        else {
+        else if (route.equals("cimd")) {
             if (!bool(authServer, "client_id_metadata_document_supported")) {
                 fail(issuer + " does not say it supports Client ID Metadata Documents");
             }
             clientId = CIMD_CLIENT_ID;
+        }
+        else {
+            clientId = register(registration, scope);
         }
         System.out.println("client_id: " + clientId);
         // 3. The authorization request. The issuer is recorded with the PKCE verifier and the state.
@@ -171,6 +199,26 @@ public class Connect {
         System.out.println("Token: iss = " + field(payload, "iss") + ", azp = " + field(payload, "azp") + ", aud = "
                 + audience);
         toolsList(server, accessToken);
+    }
+
+    /** Dynamic Client Registration (RFC 7591): ask the authorization server for a new client ID. */
+    static String register(String endpoint, String scope) {
+        if (endpoint == null) {
+            fail("This authorization server has no registration_endpoint");
+        }
+        String request = "{\"client_name\": \"Budget Helper\", \"redirect_uris\": [\"" + REDIRECT_URI + "\"], "
+                + "\"grant_types\": [\"authorization_code\"], \"response_types\": [\"code\"], "
+                + "\"token_endpoint_auth_method\": \"none\", "     // a public client: no secret
+                + "\"application_type\": \"native\", "              // a tool on this machine with a loopback redirect
+                + "\"scope\": \"" + scope + "\"}";
+        HttpResponse<String> reply = send(HttpRequest.newBuilder(URI.create(endpoint))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(request)).build());
+        if (reply.statusCode() != 201) {
+            fail("Registration refused (HTTP " + reply.statusCode() + "): " + reply.body());
+        }
+        String clientId = field(reply.body(), "client_id");
+        System.out.println("Registered at " + endpoint + ": HTTP " + reply.statusCode() + ", client_id " + clientId);
+        return clientId;
     }
 
     /** The login form, then the consent screen if Keycloak shows one. Returns the redirect to the client. */

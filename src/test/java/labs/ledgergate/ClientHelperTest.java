@@ -6,10 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -83,5 +88,40 @@ class ClientHelperTest {
     void everyClientMustUsePkceWithS256() {
         JsonNode policy = named(REALM.get("clientPolicies").get("policies"), "name", "pkce-s256");
         assertEquals("[{\"condition\":\"any-client\",\"configuration\":{}}]", policy.get("conditions").toString());
+    }
+
+    // --- Section 5.4: Dynamic Client Registration, and the order a client tries the routes in ------------
+
+    private static final String FULL =
+            "{\"client_id_metadata_document_supported\": true, \"registration_endpoint\": \"http://as.example/register\"}";
+    private static final String OTHER = "http://as.example/realms/other";   // no client ID for this one
+
+    static Stream<Arguments> routes() {
+        return Stream.of(
+                Arguments.of(ISSUER, FULL, "pre-registered"),                                  // 1. pre-registered
+                Arguments.of(OTHER, FULL, "cimd"),                                             // 2. CIMD, if advertised
+                Arguments.of(OTHER, "{\"registration_endpoint\": \"http://as.example/register\"}", "dcr"),   // 3. DCR
+                Arguments.of(OTHER, FULL.replace("true", "false"), "dcr"),
+                Arguments.of(OTHER, "{}", null));                                              // 4. ask the user
+    }
+
+    @ParameterizedTest
+    @MethodSource("routes")
+    void routesAreTriedInTheSpecOrder(String issuer, String server, String route) throws Exception {
+        assertEquals(route, ConnectHelper.call("chooseRoute", new Class<?>[] {String.class, String.class}, issuer, server));
+    }
+
+    @Test
+    void anonymousRegistrationIsOpenOnlyForLoopbackRedirects() {
+        Map<String, JsonNode> policies = new HashMap<>();
+        for (JsonNode c : REALM.get("components")
+                .get("org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy")) {
+            policies.put(c.get("subType").asString() + "/" + c.get("providerId").asString(), c.get("config"));
+        }
+        assertEquals("{\"host-sending-registration-request-must-match\":[\"false\"],\"client-uris-must-match\":[\"true\"],"
+                + "\"trusted-hosts\":[\"127.0.0.1\"]}", policies.get("anonymous/trusted-hosts").toString());
+        assertEquals("[\"ledgergate\"]",
+                policies.get("anonymous/allowed-client-templates").get("allowed-client-scopes").toString());
+        assertTrue(policies.containsKey("anonymous/consent-required"));   // the user is asked about every new client
     }
 }
