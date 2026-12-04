@@ -59,9 +59,12 @@ public class Connect {
      * @param advertised     authorization_response_iss_parameter_supported from that metadata
      */
     static String issuerProblem(String iss, String recordedIssuer, boolean advertised) {
-        // TODO(lab s05): return a reason when iss is not the recorded issuer (simple string comparison, nothing
-        // tidied first), and when iss is missing although the server advertises that it sends one.
-        // Until then this returns null: every response passes, even one from another authorization server.
+        if (iss == null) {
+            return advertised ? "the authorization server sends iss, but this response has none" : null;
+        }
+        if (!iss.equals(recordedIssuer)) {   // simple string comparison: no case folding, no slash or port tidying
+            return "the authorization response names issuer " + iss + ", but the request went to " + recordedIssuer;
+        }
         return null;
     }
 
