@@ -1,5 +1,7 @@
 package labs.ledgergate.tools;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -16,6 +18,7 @@ public class TransactionTools {
 
     static final int MAX_LIMIT = 50;
     static final String BAD_LIMIT = "limit must be between 1 and " + MAX_LIMIT + ".";
+    static final String BAD_CURSOR = "This cursor is not valid for this account. Start again without a cursor.";
 
     private final BankData bank;
 
@@ -43,7 +46,41 @@ public class TransactionTools {
             throw new RecoverableToolError(BAD_LIMIT);
         }
         List<Transaction> rows = bank.transactionsOf(account_id);
-        // TODO(lab s02): read the cursor, return the next page, and set next_cursor.
-        return new TransactionPage(rows.subList(0, Math.min(size, rows.size())), null);
+        int start = cursor == null || cursor.isEmpty() ? 0 : readCursor(cursor, account_id, rows.size());
+        int end = Math.min(start + size, rows.size());
+        String next = start + size < rows.size() ? makeCursor(account_id, start + size) : null;
+        return new TransactionPage(rows.subList(Math.min(start, rows.size()), end), next);
+    }
+
+    /** Opaque to the client: where the next page starts. Not a secret, and not signed. */
+    static String makeCursor(String accountId, int offset) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString((accountId + ":" + offset).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The offset a cursor points at, or a tool error if it was not made for this account.
+     * A cursor this server made always points inside the list; anything else is refused the same way.
+     */
+    static int readCursor(String cursor, String accountId, int total) {
+        try {
+            String raw = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
+            int colon = raw.lastIndexOf(':');
+            if (colon < 0 || !raw.substring(0, colon).equals(accountId)) {
+                throw new IllegalArgumentException();
+            }
+            String digits = raw.substring(colon + 1);
+            if (digits.isEmpty() || !digits.chars().allMatch(Character::isDigit)) {
+                throw new IllegalArgumentException();
+            }
+            int offset = Integer.parseInt(digits);
+            if (offset >= total) {
+                throw new IllegalArgumentException();
+            }
+            return offset;
+        }
+        catch (IllegalArgumentException e) {
+            throw new RecoverableToolError(BAD_CURSOR);
+        }
     }
 }
