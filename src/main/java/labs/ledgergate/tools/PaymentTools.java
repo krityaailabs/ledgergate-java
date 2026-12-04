@@ -6,10 +6,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
@@ -67,6 +69,8 @@ public class PaymentTools {
 
     // (customer_id, idempotency_key) -> (request digest, result). In this process only (one copy).
     private final Map<Slot, Done> done = new HashMap<>();
+    // Nonces of confirmations already answered (one copy only).
+    private final Set<String> used = new HashSet<>();
     // Held from the lookup to the stored result: two calls with one key cannot both pay.
     private final Object doneLock = new Object();
 
@@ -124,8 +128,11 @@ public class PaymentTools {
         }
         // Round two: the answer is only as good as the state it came with.
         String nonce = readState(ctx.requestState(), args, digest);
-        // TODO(lab s03): a confirmation is single-use. Refuse this nonce if it was used before
-        // (the same error as readState), and record it as used.
+        synchronized (doneLock) {   // a confirmation is single-use
+            if (!used.add(nonce)) {
+                throw McpException.invalidParams(INVALID_STATE);
+            }
+        }
         ElicitResult answer = ctx.inputResponse("confirm", ElicitResult.class);
         boolean confirmed = answer != null && answer.action() == ElicitResult.Action.ACCEPT
                 && answer.content() != null && Boolean.TRUE.equals(answer.content().get("confirm"));
