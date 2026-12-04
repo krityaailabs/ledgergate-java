@@ -27,6 +27,7 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtAudienceValidator;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
@@ -127,10 +128,8 @@ public class SecurityConfig {
         return new DelegatingOAuth2TokenValidator<>(List.of(
                 expiry,
                 new JwtIssuerValidator(issuer),                                // issuer: exactly ours
-                new JwtClaimValidator<String>(JwtClaimNames.SUB, sub -> sub != null && !sub.isBlank())
-                // TODO(lab s04): check the audience: add new JwtAudienceValidator(audience) to this list.
-                // Until then a token issued for any other server is accepted here.
-        ));
+                new JwtClaimValidator<String>(JwtClaimNames.SUB, sub -> sub != null && !sub.isBlank()),
+                new JwtAudienceValidator(audience)));   // audience: issued for LedgerGate, not another server
     }
 
     /** Same bytes on both tracks. */
