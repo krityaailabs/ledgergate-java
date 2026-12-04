@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -36,6 +37,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.ai.mcp.annotation.context.McpModernRequestContext;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,6 +46,7 @@ import labs.ledgergate.bank.BankData;
 import labs.ledgergate.bank.Ledger;
 import labs.ledgergate.bank.Transaction;
 import labs.ledgergate.bank.TransactionPage;
+import labs.ledgergate.security.SecurityConfig;
 import labs.ledgergate.security.SignedInUser;
 import labs.ledgergate.tools.PaymentTools;
 import labs.ledgergate.tools.RecoverableToolError;
@@ -199,6 +203,46 @@ class LabWorksheetTest {
         String balance = S03_BANK.account("A-2006").balance();
         assertEquals(paid, field(pay(key, Map.of(), null), "payment_id"));   // a client retry
         assertEquals(balance, S03_BANK.account("A-2006").balance());
+    }
+
+    // --- Section 4 lab: LedgerGate refuses a token issued for another server --------------------
+    // These run the server's checks on a token's claims (SecurityConfig.tokenValidator), the step after the
+    // signature. The token is exactly like LedgerGate's but issued for the bank's Rewards server. At tag
+    // s04-start the first one fails by design.
+
+    private static final String ISSUER = "http://localhost:8180/realms/ledgergate";
+    private static final String LEDGERGATE = "http://localhost:8080/mcp";
+    private static final OAuth2TokenValidator<Jwt> CHECKS = SecurityConfig.tokenValidator(ISSUER, LEDGERGATE);
+
+    private static void onlyForS04() {
+        String only = System.getProperty("lab", "");
+        assumeTrue(only.isEmpty() || only.equals("s04"));
+    }
+
+    private static Jwt token(List<String> audience) {
+        Instant now = Instant.now();
+        return Jwt.withTokenValue("lab-check").header("alg", "RS256").issuer(ISSUER)
+                .subject("0d000000-0000-4000-8000-000000001004").audience(audience)
+                .issuedAt(now).expiresAt(now.plusSeconds(300)).build();
+    }
+
+    @Test
+    void s04ATokenForAnotherServerIsRefused() {
+        onlyForS04();
+        assertTrue(CHECKS.validate(token(List.of("http://localhost:8090/mcp"))).hasErrors(),
+                "a token issued for the Rewards server was accepted");
+    }
+
+    @Test
+    void s04ATokenForLedgerGateIsAccepted() {
+        onlyForS04();
+        assertFalse(CHECKS.validate(token(List.of(LEDGERGATE))).hasErrors());
+    }
+
+    @Test
+    void s04ATokenForSeveralServersIncludingLedgerGateIsAccepted() {
+        onlyForS04();
+        assertFalse(CHECKS.validate(token(List.of("http://localhost:8090/mcp", LEDGERGATE))).hasErrors());
     }
 
     /** The request context a client that can show forms would bring: its answers and the state. */

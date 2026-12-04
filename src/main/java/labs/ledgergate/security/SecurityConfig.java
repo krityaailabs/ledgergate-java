@@ -1,18 +1,28 @@
 package labs.ledgergate.security;
 
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -22,7 +32,11 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.servlet.function.ServerRequest;
 
@@ -36,12 +50,59 @@ public class SecurityConfig {
 
     static final Duration CLOCK_SKEW = Duration.ofSeconds(10);   // the same on both tracks
 
+    static final String INVALID_TOKEN = "Invalid or expired access token";   // one text for every refused token
+    static final List<String> SCOPES = List.of("ledgergate");   // puts LedgerGate in the token's audience
+    private static final Log LOG = LogFactory.getLog(SecurityConfig.class);
+    private static final String WELL_KNOWN = "/.well-known/oauth-protected-resource";
+
+    /** RFC 9728 3.1: the well-known string goes between the host and the path of our address. */
+    static String metadataUrl(String resource) {
+        URI uri = URI.create(resource);
+        String path = uri.getPath() == null ? "" : uri.getPath().replaceAll("/+$", "");
+        return uri.getScheme() + "://" + uri.getRawAuthority() + WELL_KNOWN + path;
+    }
+
     @Bean
-    SecurityFilterChain api(HttpSecurity http) throws Exception {
-        http.authorizeHttpRequests(requests -> requests
+    SecurityFilterChain api(HttpSecurity http, @Value("${ledgergate.auth.issuer}") String issuer,
+            @Value("${ledgergate.auth.resource}") String resource) throws Exception {
+        String metadataUrl = metadataUrl(resource);
+        String metadataPath = URI.create(metadataUrl).getRawPath();
+        AuthenticationEntryPoint challenge = challenge(metadataUrl);
+        http
+                // Spring would answer any address under the well-known one (the root too), each describing our
+                // resource, which only matches our own address (RFC 9728 3.3). Leave the others out: they
+                // answer 404, as on the Python track.
+                .securityMatcher(request -> !request.getRequestURI().startsWith(WELL_KNOWN)
+                        || request.getRequestURI().equals(metadataPath))
+                .authorizeHttpRequests(requests -> requests
                         .requestMatchers("/healthz", "/error").permitAll()
                         .anyRequest().authenticated())              // /mcp and everything else need a token
-                .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))
+                .oauth2ResourceServer(server -> server
+                        .jwt(Customizer.withDefaults())
+                        .authenticationEntryPoint(challenge)
+                        // Keycloak's keys cannot be fetched: our failure, not the token's. 503, no challenge.
+                        .withObjectPostProcessor(new ObjectPostProcessor<BearerTokenAuthenticationFilter>() {
+                            @Override
+                            public <O extends BearerTokenAuthenticationFilter> O postProcess(O filter) {
+                                filter.setAuthenticationFailureHandler((request, response, failure) -> {
+                                    if (failure instanceof AuthenticationServiceException) {
+                                        unavailable(response, failure);
+                                    }
+                                    else {
+                                        challenge.commence(request, response, failure);
+                                    }
+                                });
+                                return filter;
+                            }
+                        })
+                        // RFC 9728: where a client learns who issues our tokens. No token needed to read it.
+                        .protectedResourceMetadata(metadata -> metadata.protectedResourceMetadataCustomizer(doc -> doc
+                                .resource(resource)                    // from configuration, not the Host header
+                                .authorizationServer(issuer)
+                                .scopes(scopes -> scopes.addAll(SCOPES))
+                                .resourceName("LedgerGate")
+                                // Spring says true by default; LedgerGate does not bind tokens to certificates.
+                                .claims(claims -> claims.remove("tls_client_certificate_bound_access_tokens")))))
                 // A bearer token on every request and no browser session: nothing for CSRF to protect.
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
@@ -70,6 +131,37 @@ public class SecurityConfig {
                 // TODO(lab s04): check the audience: add new JwtAudienceValidator(audience) to this list.
                 // Until then a token issued for any other server is accepted here.
         ));
+    }
+
+    /** Same bytes on both tracks. */
+    static final String UNAVAILABLE = "{\"error\":\"temporarily_unavailable\",\"error_description\":"
+            + "\"The keys to check access tokens cannot be fetched. Try again later.\"}";
+
+    /** 503 when the key set cannot be fetched: no WWW-Authenticate, so the client is not sent to sign in again. */
+    static void unavailable(HttpServletResponse response, Exception cause) throws IOException {
+        LOG.error("Cannot fetch the key set: " + cause.getMessage());
+        response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+        response.setHeader("Retry-After", "30");
+        response.setContentType("application/json");
+        response.getOutputStream().write(UNAVAILABLE.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The 401 a client can act on: where our metadata is, and, if a token was sent, that it was not accepted.
+     * Spring's entry point already leaves the error code out when no token was sent (RFC 6750 3.1). We point it at
+     * our metadata address, and give every refused token the same description; the reason goes to the log.
+     */
+    static AuthenticationEntryPoint challenge(String metadataUrl) {
+        BearerTokenAuthenticationEntryPoint spring = new BearerTokenAuthenticationEntryPoint();
+        spring.setResourceMetadataParameterResolver(request -> metadataUrl);
+        return (request, response, refused) -> {
+            if (refused instanceof OAuth2AuthenticationException) {
+                LOG.info("Refused an access token: " + refused.getMessage());   // the reason, never the token
+                refused = new OAuth2AuthenticationException(
+                        new BearerTokenError("invalid_token", HttpStatus.UNAUTHORIZED, INVALID_TOKEN, null));
+            }
+            spring.commence(request, response, refused);
+        };
     }
 
     /** Hands the signed-in user's "sub" to the tools, through the MCP transport context. */

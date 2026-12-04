@@ -133,6 +133,9 @@ public final class TestTokens {
         body.put("iat", now);
         body.put("exp", now + 300);
         body.putAll(changes);
+        if (changes.get("exp") instanceof Long exp && !changes.containsKey("iat")) {
+            body.put("iat", exp - 300);   // a token issued before it expired, as Keycloak's are
+        }
         JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder();
         body.forEach((name, value) -> {
             if (value instanceof Long seconds && (name.equals("iat") || name.equals("exp"))) {

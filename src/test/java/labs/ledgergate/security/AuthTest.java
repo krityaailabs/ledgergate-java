@@ -148,4 +148,48 @@ class AuthTest {
         assertEquals(-32602, reply.get("error").get("code").asInt());
         assertEquals("Invalid or expired requestState", reply.get("error").get("message").asString());
     }
+
+    // --- The 401 a client can act on (RFC 6750 3 and 3.1, RFC 9728 5.1), and the metadata document (RFC 9728) ---
+
+    private static final String METADATA_URL = "http://localhost:8080/.well-known/oauth-protected-resource/mcp";
+
+    @Test
+    void noTokenGetsTheMetadataAddressAndNoErrorCode() {
+        HttpResponse<String> reply = toolsList(null);
+        assertEquals(401, reply.statusCode());
+        assertEquals("Bearer resource_metadata=\"" + METADATA_URL + "\"",
+                reply.headers().firstValue("WWW-Authenticate").orElseThrow());
+    }
+
+    @Test
+    void aRefusedTokenGetsInvalidToken() {
+        HttpResponse<String> reply = toolsList(TestTokens.mint(TestTokens.OTHER_KEY, Map.of()));
+        assertEquals(401, reply.statusCode());
+        assertEquals("Bearer error=\"invalid_token\", error_description=\"Invalid or expired access token\", "
+                + "resource_metadata=\"" + METADATA_URL + "\"", reply.headers().firstValue("WWW-Authenticate").orElseThrow());
+    }
+
+    @Test
+    void aTokenWithinTheClockSkewIsAccepted() {
+        assertEquals(200, toolsList(TestTokens.mint(claim("exp", Instant.now().getEpochSecond() - 5))).statusCode());
+    }
+
+    @Test
+    void theMetadataDocumentNamesKeycloak() throws Exception {
+        HttpResponse<String> reply = CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                + "/.well-known/oauth-protected-resource/mcp")).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, reply.statusCode());
+        assertEquals(JSON.readTree("{\"resource\":\"http://localhost:8080/mcp\","
+                + "\"authorization_servers\":[\"http://localhost:8180/realms/ledgergate\"],"
+                + "\"scopes_supported\":[\"ledgergate\"],\"bearer_methods_supported\":[\"header\"],"
+                + "\"resource_name\":\"LedgerGate\"}"), JSON.readTree(reply.body()));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "/", "/other", "/mcp/extra"})
+    void noOtherMetadataAddressIsServed(String suffix) throws Exception {
+        HttpResponse<String> reply = CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                + "/.well-known/oauth-protected-resource" + suffix)).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(404, reply.statusCode());
+    }
 }
