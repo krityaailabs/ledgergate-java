@@ -12,6 +12,12 @@ public final class SignedInUser {
     /** Key in the MCP transport context; SecurityConfig puts the token's "azp" there (the client). */
     public static final String CLIENT = "ledgergate.client";
 
+    /** Key in the MCP transport context; the token's "customer_id", left out when the token has none. */
+    public static final String CUSTOMER = "ledgergate.customer";
+
+    /** Key in the MCP transport context; the access token itself, for the one tool that exchanges it. */
+    public static final String TOKEN = "ledgergate.token";
+
     private SignedInUser() {
     }
 
@@ -30,5 +36,19 @@ public final class SignedInUser {
         McpTransportContext transport = ctx.transportContext();
         Object client = transport != null ? transport.get(CLIENT) : null;
         return client instanceof String c ? c : null;
+    }
+
+    /** The bank customer this sign-in is linked to (the token's "customer_id"), or null when it is not linked. */
+    public static String customer(McpModernRequestContext ctx) {
+        McpTransportContext transport = ctx.transportContext();
+        Object customer = transport != null ? transport.get(CUSTOMER) : null;
+        return customer instanceof String c ? c : null;
+    }
+
+    /** The raw access token of the current request, for token exchange only. Never log it. */
+    public static String token(McpModernRequestContext ctx) {
+        McpTransportContext transport = ctx.transportContext();
+        Object token = transport != null ? transport.get(TOKEN) : null;
+        return token instanceof String t ? t : null;
     }
 }

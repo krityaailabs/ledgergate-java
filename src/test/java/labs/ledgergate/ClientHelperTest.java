@@ -120,7 +120,7 @@ class ClientHelperTest {
         }
         assertEquals("{\"host-sending-registration-request-must-match\":[\"false\"],\"client-uris-must-match\":[\"true\"],"
                 + "\"trusted-hosts\":[\"127.0.0.1\"]}", policies.get("anonymous/trusted-hosts").toString());
-        assertEquals("[\"ledgergate\"]",
+        assertEquals("[\"ledgergate\",\"accounts:read\",\"payments:write\"]",
                 policies.get("anonymous/allowed-client-templates").get("allowed-client-scopes").toString());
         assertTrue(policies.containsKey("anonymous/consent-required"));   // the user is asked about every new client
     }

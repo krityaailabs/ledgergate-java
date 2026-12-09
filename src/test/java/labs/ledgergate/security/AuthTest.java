@@ -136,15 +136,18 @@ class AuthTest {
             + "\"to_account_id\":\"A-2007\",\"amount\":\"1.00\",\"reference\":\"Auth test\","
             + "\"idempotency_key\":\"auth-test-0001\"}," + META + "%s}}";
 
+    private static final String PAYER = "ledgergate accounts:read payments:write";
+
     @Test
     void aConfirmationFromAnotherSignedInUserIsRefused() {
         JsonNode first = JSON.readTree(post(PAY.formatted(""), "tools/call", "make_payment",
-                TestTokens.mint(Map.of())).body());                         // Dara is asked to confirm
+                TestTokens.mint(Map.of("scope", PAYER))).body());           // Dara is asked to confirm
         String state = first.get("result").get("requestState").asString();
         String answer = ",\"inputResponses\":{\"confirm\":{\"action\":\"accept\",\"content\":{\"confirm\":true}}},"
                 + "\"requestState\":" + JSON.writeValueAsString(state);
         JsonNode reply = JSON.readTree(post(PAY.formatted(answer), "tools/call", "make_payment",
-                TestTokens.mint(claim("sub", TestTokens.ADA))).body());     // Ada sends Dara's confirmation
+                TestTokens.mint(Map.of("sub", TestTokens.ADA, "customer_id", "C-1001", "scope", PAYER))).body());
+        // Ada sends Dara's confirmation: the state is checked first, so she learns nothing else
         assertEquals(-32602, reply.get("error").get("code").asInt());
         assertEquals("Invalid or expired requestState", reply.get("error").get("message").asString());
     }
@@ -157,7 +160,7 @@ class AuthTest {
     void noTokenGetsTheMetadataAddressAndNoErrorCode() {
         HttpResponse<String> reply = toolsList(null);
         assertEquals(401, reply.statusCode());
-        assertEquals("Bearer resource_metadata=\"" + METADATA_URL + "\"",
+        assertEquals("Bearer resource_metadata=\"" + METADATA_URL + "\", scope=\"ledgergate accounts:read\"",
                 reply.headers().firstValue("WWW-Authenticate").orElseThrow());
     }
 
@@ -166,7 +169,7 @@ class AuthTest {
         HttpResponse<String> reply = toolsList(TestTokens.mint(TestTokens.OTHER_KEY, Map.of()));
         assertEquals(401, reply.statusCode());
         assertEquals("Bearer error=\"invalid_token\", error_description=\"Invalid or expired access token\", "
-                + "resource_metadata=\"" + METADATA_URL + "\"", reply.headers().firstValue("WWW-Authenticate").orElseThrow());
+                + "resource_metadata=\"" + METADATA_URL + "\", scope=\"ledgergate accounts:read\"", reply.headers().firstValue("WWW-Authenticate").orElseThrow());
     }
 
     @Test
@@ -181,7 +184,7 @@ class AuthTest {
         assertEquals(200, reply.statusCode());
         assertEquals(JSON.readTree("{\"resource\":\"http://localhost:8080/mcp\","
                 + "\"authorization_servers\":[\"http://localhost:8180/realms/ledgergate\"],"
-                + "\"scopes_supported\":[\"ledgergate\"],\"bearer_methods_supported\":[\"header\"],"
+                + "\"scopes_supported\":[\"ledgergate\",\"accounts:read\"],\"bearer_methods_supported\":[\"header\"],"
                 + "\"resource_name\":\"LedgerGate\"}"), JSON.readTree(reply.body()));
     }
 

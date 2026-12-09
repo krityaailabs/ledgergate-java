@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,9 +35,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
-import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
-import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
@@ -53,7 +52,9 @@ public class SecurityConfig {
     static final Duration CLOCK_SKEW = Duration.ofSeconds(10);   // the same on both tracks
 
     static final String INVALID_TOKEN = "Invalid or expired access token";   // one text for every refused token
-    static final List<String> SCOPES = List.of("ledgergate");   // puts LedgerGate in the token's audience
+    // The minimal set (spec: scopes_supported). "ledgergate" puts LedgerGate in the token's audience;
+    // payments:write is not listed: a client asks for it by step-up when a payment needs it.
+    static final List<String> SCOPES = ToolScopes.SUPPORTED;
     private static final Log LOG = LogFactory.getLog(SecurityConfig.class);
     private static final String WELL_KNOWN = "/.well-known/oauth-protected-resource";
 
@@ -106,6 +107,9 @@ public class SecurityConfig {
                                 // Spring says true by default; LedgerGate does not bind tokens to certificates.
                                 .claims(claims -> claims.remove("tls_client_certificate_bound_access_tokens")))))
                 // A bearer token on every request and no browser session: nothing for CSRF to protect.
+                // After the token is checked, before the tool runs: does the token carry the tool's scope?
+                .addFilterAfter(new ScopeGuard(URI.create(resource).getPath(), metadataUrl),
+                        BearerTokenAuthenticationFilter.class)
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         return http.build();
@@ -147,31 +151,45 @@ public class SecurityConfig {
     }
 
     /**
-     * The 401 a client can act on: where our metadata is, and, if a token was sent, that it was not accepted.
-     * Spring's entry point already leaves the error code out when no token was sent (RFC 6750 3.1). We point it at
-     * our metadata address, and give every refused token the same description; the reason goes to the log.
+     * The 401 a client can act on: where our metadata is, the scopes to ask for, and, if a token was sent, that it
+     * was not accepted. Spring's entry point already leaves the error code out when no token was sent
+     * (RFC 6750 3.1), but it cannot put a scope after the metadata address, so we write the header ourselves.
+     * Every refused token gets the same description; the reason goes to the log.
      */
     static AuthenticationEntryPoint challenge(String metadataUrl) {
-        BearerTokenAuthenticationEntryPoint spring = new BearerTokenAuthenticationEntryPoint();
-        spring.setResourceMetadataParameterResolver(request -> metadataUrl);
+        String where = "resource_metadata=\"" + metadataUrl + "\", scope=\"" + String.join(" ", SCOPES) + "\"";
         return (request, response, refused) -> {
+            String header = "Bearer " + where;
             if (refused instanceof OAuth2AuthenticationException) {
                 LOG.info("Refused an access token: " + refused.getMessage());   // the reason, never the token
-                refused = new OAuth2AuthenticationException(
-                        new BearerTokenError("invalid_token", HttpStatus.UNAUTHORIZED, INVALID_TOKEN, null));
+                header = "Bearer error=\"invalid_token\", error_description=\"" + INVALID_TOKEN + "\", " + where;
             }
-            spring.commence(request, response, refused);
+            response.setStatus(HttpStatus.UNAUTHORIZED.value());
+            response.setHeader("WWW-Authenticate", header);
         };
     }
 
-    /** Hands the signed-in user's "sub", and the client's "azp", to the tools, through the MCP transport context. */
+    /**
+     * Hands what the tools need to know about the caller through the MCP transport context: the user's "sub",
+     * the client's "azp", the bank customer the user is ("customer_id", absent when the sign-in is not linked
+     * to one), and the access token itself, which list_cards exchanges. Nothing here is ever logged.
+     */
     @Bean
     McpTransportContextExtractor<ServerRequest> signedInUser() {
         return request -> request.principal()
                 .filter(JwtAuthenticationToken.class::isInstance)
                 .map(principal -> ((JwtAuthenticationToken) principal).getToken())
-                .map(jwt -> McpTransportContext.create(Map.of(SignedInUser.SUBJECT, jwt.getSubject(),
-                        SignedInUser.CLIENT, Objects.requireNonNullElse(jwt.getClaimAsString("azp"), ""))))
+                .map(jwt -> {
+                    Map<String, Object> caller = new HashMap<>();
+                    caller.put(SignedInUser.SUBJECT, jwt.getSubject());
+                    caller.put(SignedInUser.CLIENT, Objects.requireNonNullElse(jwt.getClaimAsString("azp"), ""));
+                    String customer = jwt.getClaimAsString("customer_id");
+                    if (customer != null && !customer.isBlank()) {
+                        caller.put(SignedInUser.CUSTOMER, customer);
+                    }
+                    caller.put(SignedInUser.TOKEN, jwt.getTokenValue());
+                    return McpTransportContext.create(caller);
+                })
                 .orElse(McpTransportContext.EMPTY);
     }
 }
