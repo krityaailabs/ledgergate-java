@@ -64,10 +64,11 @@ public class CorpSignin {
      * in HOME_IDENTITY_PROVIDERS. "Ends with" is not enough: evil-tidewater.example is another company.
      */
     static String idpHintFor(String email) {
-        // TODO(lab s07): decide the home identity provider from the e-mail's domain. Take the part after the LAST
-        // "@", lower-case it, and look it up in HOME_IDENTITY_PROVIDERS (an exact match, never "ends with").
-        // Return null when there is no "@" or the domain is not in the map.
-        return null;
+        int at = email.lastIndexOf('@');
+        if (at < 0) {
+            return null;
+        }
+        return HOME_IDENTITY_PROVIDERS.get(email.substring(at + 1).toLowerCase(Locale.ROOT));
     }
 
     static final HttpClient HTTP = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
