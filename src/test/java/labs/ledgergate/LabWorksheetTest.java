@@ -352,6 +352,35 @@ class LabWorksheetTest {
         assertFalse(TOOLS.listTransactions(DARA, "A-2006", null, null).transactions().isEmpty());
     }
 
+    // --- Section 7 lab: the helper decides a company's identity provider from the e-mail domain --------------------
+    // These call idpHintFor in labs/s07/CorpSignin.java. The domain is the part after the LAST "@", compared as a
+    // whole: "ends with" would send another company's staff to Tidewater's sign-in page. At tag s07-start the
+    // Tidewater cases fail by design (the helper finds no provider at all).
+
+    private static void onlyForS07() {
+        String only = System.getProperty("lab", "");
+        assumeTrue(only.isEmpty() || only.equals("s07"));
+    }
+
+    static Stream<Arguments> homeProviders() {
+        return Stream.of(
+                Arguments.of("femi@tidewater.example", "tidewater"),
+                Arguments.of("FEMI@Tidewater.EXAMPLE", "tidewater"),                 // domains have no case
+                Arguments.of("dara@example.com", null),                              // the bank's own sign-in page
+                Arguments.of("x@evil-tidewater.example", null),                      // another company, not "ends with"
+                Arguments.of("x@tidewater.example.attacker.test", null),             // not "starts with" either
+                Arguments.of("tidewater.example@attacker.test", null),               // the name part is not the domain
+                Arguments.of("femi", null),                                          // no @ at all
+                Arguments.of("a@b@tidewater.example", "tidewater"));                 // the last @ counts
+    }
+
+    @ParameterizedTest(name = "s07-home-provider {0}")
+    @MethodSource("homeProviders")
+    void s07TheHomeIdentityProviderComesFromTheWholeDomain(String email, String expected) throws Exception {
+        onlyForS07();
+        assertEquals(expected, CorpSigninHelper.call("idpHintFor", new Class<?>[] {String.class}, email), email);
+    }
+
     /** The request context a client that can show forms would bring: its answers and the state. */
     private record LabContext(Map<String, Object> inputResponses, String requestState, String customer)
             implements McpModernRequestContext {
