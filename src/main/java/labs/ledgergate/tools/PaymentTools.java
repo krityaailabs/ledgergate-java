@@ -108,7 +108,6 @@ public class PaymentTools {
             String reference,
             @McpToolParam(description = "Unique per payment, 8 to 64 letters, digits or dashes; "
                     + "reuse it to retry safely", required = true) String idempotency_key) {
-        // customer_id is not yet tied to the signed-in user: that is authorization, a later step.
         Map<String, String> args = new LinkedHashMap<>();
         args.put("customer_id", customer_id);
         args.put("from_account_id", from_account_id);
@@ -124,6 +123,10 @@ public class PaymentTools {
         }
         Map<String, Object> answers = ctx.inputResponses();
         if (answers == null || answers.isEmpty()) {
+            // The customer is the signed-in one; another customer's id is answered as an unknown one.
+            if (!customer_id.equals(AccountTools.ownCustomer(ctx))) {
+                throw new RecoverableToolError(AccountTools.UNKNOWN_CUSTOMER.formatted(customer_id));
+            }
             // Round one, or a client asking again after a lost reply: the idempotency key answers.
             Payment earlier = earlierResult(args, digest);
             if (earlier != null) {

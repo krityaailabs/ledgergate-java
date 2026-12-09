@@ -1,12 +1,14 @@
 package labs.ledgergate.tools;
 
 import org.springframework.ai.mcp.annotation.McpTool;
+import org.springframework.ai.mcp.annotation.context.McpModernRequestContext;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 
 import labs.ledgergate.bank.Account;
 import labs.ledgergate.bank.AccountList;
 import labs.ledgergate.bank.BankData;
+import labs.ledgergate.security.SignedInUser;
 
 /**
  * Account tools: read-only lookups on the bank's accounts.
@@ -20,6 +22,8 @@ public class AccountTools {
     static final String UNKNOWN_CUSTOMER = "Unknown customer '%s'. Customer ids look like C-1001.";
     static final String UNKNOWN_ACCOUNT =
             "Unknown account '%s'. Call list_accounts with the customer id to see their accounts.";
+
+    static final String NOT_LINKED = "This sign-in is not linked to a bank customer.";
 
     private final BankData bank;
 
@@ -36,9 +40,10 @@ public class AccountTools {
             annotations = @McpTool.McpAnnotations(title = "List a customer's accounts",
                     readOnlyHint = true, destructiveHint = false,
                     idempotentHint = true, openWorldHint = false))
-    public AccountList listAccounts(
+    public AccountList listAccounts(McpModernRequestContext ctx,
             @McpToolParam(description = "Customer id, for example C-1001", required = true) String customer_id) {
-        if (!bank.hasCustomer(customer_id)) {
+        // Another customer's id gets the answer an unknown one gets, so a caller cannot learn who exists.
+        if (!customer_id.equals(ownCustomer(ctx)) || !bank.hasCustomer(customer_id)) {
             throw new RecoverableToolError(UNKNOWN_CUSTOMER.formatted(customer_id));
         }
         return new AccountList(bank.accountsOf(customer_id));
@@ -53,12 +58,22 @@ public class AccountTools {
             annotations = @McpTool.McpAnnotations(title = "Get one account",
                     readOnlyHint = true, destructiveHint = false,
                     idempotentHint = true, openWorldHint = false))
-    public Account getAccount(
+    public Account getAccount(McpModernRequestContext ctx,
             @McpToolParam(description = "Account id, for example A-2001", required = true) String account_id) {
+        String customer = ownCustomer(ctx);
         Account found = bank.account(account_id);
-        if (found == null) {
+        if (found == null || !found.customerId().equals(customer)) {   // someone else's account is "unknown"
             throw new RecoverableToolError(UNKNOWN_ACCOUNT.formatted(account_id));
         }
         return found;
+    }
+
+    /** The customer the signed-in user is: the token's customer_id claim, never a tool argument. */
+    static String ownCustomer(McpModernRequestContext ctx) {
+        String customer = SignedInUser.customer(ctx);
+        if (customer == null) {
+            throw new RecoverableToolError(NOT_LINKED);
+        }
+        return customer;
     }
 }

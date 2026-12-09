@@ -4,12 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,10 +16,6 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ScopeGuardTest {
 
-    private static final HttpClient CLIENT = HttpClient.newHttpClient();
-    private static final String META = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\","
-            + "\"io.modelcontextprotocol/clientInfo\":{\"name\":\"scope-test\",\"version\":\"1.0.0\"},"
-            + "\"io.modelcontextprotocol/clientCapabilities\":{\"elicitation\":{\"form\":{}}}}";
     private static final String METADATA = "http://localhost:8080/.well-known/oauth-protected-resource/mcp";
 
     @LocalServerPort
@@ -38,22 +29,7 @@ class ScopeGuardTest {
     }
 
     private HttpResponse<String> call(String tool, String arguments, String scope, String headerName) {
-        String body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool
-                + "\",\"arguments\":" + arguments + "," + META + "}}";
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json, text/event-stream")
-                .header("MCP-Protocol-Version", "2026-07-28")
-                .header("Mcp-Method", "tools/call")
-                .header("Mcp-Name", headerName)
-                .header("Authorization", "Bearer " + TestTokens.mint(Map.of("scope", scope)))
-                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
-        try {
-            return CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
-        }
-        catch (IOException | InterruptedException e) {
-            throw new IllegalStateException(e);
-        }
+        return McpCalls.call(port, tool, arguments, "", McpCalls.claims(scope), headerName);
     }
 
     private HttpResponse<String> call(String tool, String arguments, String scope) {

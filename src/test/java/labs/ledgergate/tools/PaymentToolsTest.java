@@ -107,7 +107,7 @@ class PaymentToolsTest {
 
     private CallToolOutcome pay(String customer, String from, String to, String amount, String key,
             Map<String, Object> answers, String state) {
-        return tools.makePayment(new TestContext(answers, state), customer, from, to, amount, "Unit test", key);
+        return tools.makePayment(new TestContext(answers, state, customer), customer, from, to, amount, "Unit test", key);
     }
 
     private static String stateOf(CallToolOutcome outcome) {
@@ -141,7 +141,7 @@ class PaymentToolsTest {
     }
 
     /** The request context of a client that can show forms: its answers and the state. */
-    private record TestContext(Map<String, Object> inputResponses, String requestState)
+    private record TestContext(Map<String, Object> inputResponses, String requestState, String customer)
             implements McpModernRequestContext {
 
         @Override
@@ -173,8 +173,9 @@ class PaymentToolsTest {
 
         @Override
         public McpTransportContext transportContext() {
-            // Dara signed in, through the lab client.
-            return McpTransportContext.create(Map.of(SignedInUser.SUBJECT, DARA, SignedInUser.CLIENT, LAB_CLIENT));
+            // A user signed in, through the lab client, as the customer the test names.
+            return McpTransportContext.create(Map.of(SignedInUser.SUBJECT, DARA, SignedInUser.CLIENT, LAB_CLIENT,
+                    SignedInUser.CUSTOMER, customer));
         }
 
         @Override
