@@ -27,3 +27,10 @@ ledgergate:
     issuer: ${LEDGERGATE_AUTH_ISSUER:http://localhost:8180/realms/ledgergate}
     resource: ${LEDGERGATE_RESOURCE_URL:http://localhost:8080/mcp}
     jwks-url: ${LEDGERGATE_JWKS_URL:http://localhost:8180/realms/ledgergate/protocol/openid-connect/certs}
+    # Section 6: where LedgerGate exchanges the user's token (empty: the issuer's own token endpoint) and the
+    # secret of its exchange client.
+    token-url: ${LEDGERGATE_TOKEN_URL:}
+    exchange-secret: ${LEDGERGATE_EXCHANGE_SECRET:}
+  # The Cards API LedgerGate calls with the exchanged token.
+  cards:
+    url: ${LEDGERGATE_CARDS_URL:http://localhost:8190/cards}

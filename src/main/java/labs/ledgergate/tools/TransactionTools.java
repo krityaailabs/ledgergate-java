@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.springframework.ai.mcp.annotation.context.McpModernRequestContext;
 import org.springframework.stereotype.Component;
 
 import labs.ledgergate.bank.BankData;
@@ -35,11 +36,13 @@ public class TransactionTools {
             annotations = @McpTool.McpAnnotations(title = "List an account's transactions",
                     readOnlyHint = true, destructiveHint = false,
                     idempotentHint = true, openWorldHint = false))
-    public TransactionPage listTransactions(
+    public TransactionPage listTransactions(McpModernRequestContext ctx,
             @McpToolParam(description = "Account id, for example A-2001", required = true) String account_id,
             @McpToolParam(description = "Transactions per page, 1 to 50", required = false) Integer limit,
             @McpToolParam(description = "next_cursor from the previous page; leave out for the first",
                     required = false) String cursor) {
+        // TODO(lab s06): answer only for the signed-in customer, as get_account does: someone else's account
+        // is "unknown", and a sign-in with no customer is refused (AccountTools.ownCustomer).
         if (bank.account(account_id) == null) {
             throw new RecoverableToolError(AccountTools.UNKNOWN_ACCOUNT.formatted(account_id));
         }

@@ -49,6 +49,7 @@ import labs.ledgergate.bank.Transaction;
 import labs.ledgergate.bank.TransactionPage;
 import labs.ledgergate.security.SecurityConfig;
 import labs.ledgergate.security.SignedInUser;
+import labs.ledgergate.security.ToolScopes;
 import labs.ledgergate.tools.PaymentTools;
 import labs.ledgergate.tools.RecoverableToolError;
 import labs.ledgergate.tools.TransactionTools;
@@ -100,6 +101,7 @@ class LabWorksheetTest {
     // These call the tool directly. At tag s02-start they fail by design.
 
     private static final TransactionTools TOOLS = new TransactionTools(new BankData());
+    private static final McpModernRequestContext ADA = new LabContext(Map.of(), null, "C-1001");
 
     private static void onlyForS02() {
         String only = System.getProperty("lab", "");
@@ -109,7 +111,7 @@ class LabWorksheetTest {
     @Test
     void s02FirstPageHasTenAndACursor() {
         onlyForS02();
-        TransactionPage page = TOOLS.listTransactions("A-2001", null, null);
+        TransactionPage page = TOOLS.listTransactions(ADA, "A-2001", null, null);
         assertEquals(10, page.transactions().size());
         assertTrue(page.nextCursor() != null && !page.nextCursor().isEmpty());
     }
@@ -121,7 +123,7 @@ class LabWorksheetTest {
         List<Integer> sizes = new ArrayList<>();
         String cursor = null;
         do {
-            TransactionPage page = TOOLS.listTransactions("A-2001", null, cursor);
+            TransactionPage page = TOOLS.listTransactions(ADA, "A-2001", null, cursor);
             sizes.add(page.transactions().size());
             page.transactions().stream().map(Transaction::transactionId).forEach(seen::add);
             cursor = page.nextCursor();
@@ -138,7 +140,7 @@ class LabWorksheetTest {
         List<Integer> sizes = new ArrayList<>();
         String cursor = null;
         do {
-            TransactionPage page = TOOLS.listTransactions("A-2001", 7, cursor);
+            TransactionPage page = TOOLS.listTransactions(ADA, "A-2001", 7, cursor);
             sizes.add(page.transactions().size());
             cursor = page.nextCursor();
         } while (cursor != null);
@@ -148,9 +150,9 @@ class LabWorksheetTest {
     @Test
     void s02ACursorFromAnotherAccountIsRefused() {
         onlyForS02();
-        String cursor = TOOLS.listTransactions("A-2001", null, null).nextCursor();
+        String cursor = TOOLS.listTransactions(ADA, "A-2001", null, null).nextCursor();
         RecoverableToolError error = assertThrows(RecoverableToolError.class,
-                () -> TOOLS.listTransactions("A-2002", null, cursor));
+                () -> TOOLS.listTransactions(ADA, "A-2002", null, cursor));
         assertEquals("This cursor is not valid for this account. Start again without a cursor.", error.getMessage());
     }
 
@@ -309,9 +311,54 @@ class LabWorksheetTest {
         assertNotNull(issuerProblem(iss, recorded, true), iss + " was taken to be " + recorded);
     }
 
+    // --- Section 6 lab: list_transactions needs its scope and answers for the signed-in customer -------------
+    // list_accounts, get_account and make_payment already do both. At tag s06-start the first three fail by design.
+
+    private static final McpModernRequestContext DARA = new LabContext(Map.of(), null);
+    private static final String UNKNOWN_A2001 =
+            "Unknown account 'A-2001'. Call list_accounts with the customer id to see their accounts.";
+
+    private static void onlyForS06() {
+        String only = System.getProperty("lab", "");
+        assumeTrue(only.isEmpty() || only.equals("s06"));
+    }
+
+    @Test
+    void s06ListTransactionsNeedsTheAccountsReadScope() {
+        onlyForS06();
+        assertEquals(List.of("ledgergate", "accounts:read"), ToolScopes.needed("list_transactions"),
+                "a token without accounts:read must get a 403 from list_transactions");
+    }
+
+    @Test
+    void s06AnotherCustomersTransactionsAreUnknown() {
+        onlyForS06();
+        RecoverableToolError error = assertThrows(RecoverableToolError.class,
+                () -> TOOLS.listTransactions(DARA, "A-2001", null, null), "Dara read the transactions of Ada's account");
+        assertEquals(UNKNOWN_A2001, error.getMessage());   // A-2001 is Ada's
+    }
+
+    @Test
+    void s06ASignInWithNoCustomerIsRefused() {
+        onlyForS06();
+        RecoverableToolError error = assertThrows(RecoverableToolError.class,
+                () -> TOOLS.listTransactions(new LabContext(Map.of(), null, null), "A-2006", null, null));
+        assertEquals("This sign-in is not linked to a bank customer.", error.getMessage());
+    }
+
+    @Test
+    void s06YourOwnTransactionsStillWork() {
+        onlyForS06();
+        assertFalse(TOOLS.listTransactions(DARA, "A-2006", null, null).transactions().isEmpty());
+    }
+
     /** The request context a client that can show forms would bring: its answers and the state. */
-    private record LabContext(Map<String, Object> inputResponses, String requestState)
+    private record LabContext(Map<String, Object> inputResponses, String requestState, String customer)
             implements McpModernRequestContext {
+
+        LabContext(Map<String, Object> inputResponses, String requestState) {
+            this(inputResponses, requestState, "C-1004");   // Dara
+        }
 
         @Override
         public McpRequestContext context() {
@@ -343,9 +390,12 @@ class LabWorksheetTest {
         @Override
         public McpTransportContext transportContext() {
             // Dara signed in (the token's "sub"); over HTTP SecurityConfig puts it here.
-            return McpTransportContext.create(Map.of(SignedInUser.SUBJECT, "0d000000-0000-4000-8000-000000001004",
-                    SignedInUser.CLIENT, "ledgergate-lab",
-                    SignedInUser.CUSTOMER, "C-1004"));
+            Map<String, Object> caller = new java.util.HashMap<>(Map.of(
+                    SignedInUser.SUBJECT, "0d000000-0000-4000-8000-000000001004", SignedInUser.CLIENT, "ledgergate-lab"));
+            if (customer != null) {   // a sign-in that is not linked to a bank customer has none
+                caller.put(SignedInUser.CUSTOMER, customer);
+            }
+            return McpTransportContext.create(caller);
         }
 
         @Override
