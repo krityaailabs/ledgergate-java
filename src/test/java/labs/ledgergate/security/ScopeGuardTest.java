@@ -59,6 +59,13 @@ class ScopeGuardTest {
     }
 
     @Test
+    void transactionsNeedAccountsReadToo() {
+        HttpResponse<String> reply = call("list_transactions", "{\"account_id\":\"A-2006\"}", "ledgergate");
+        assertEquals(403, reply.statusCode());
+        assertTrue(reply.headers().firstValue("WWW-Authenticate").orElseThrow().contains("scope=\"ledgergate accounts:read\""));
+    }
+
+    @Test
     void aTokenWithTheScopeReachesTheTool() {
         HttpResponse<String> reply = call("list_accounts", "{\"customer_id\":\"C-1004\"}", "ledgergate accounts:read");
         assertEquals(200, reply.statusCode(), reply.body());

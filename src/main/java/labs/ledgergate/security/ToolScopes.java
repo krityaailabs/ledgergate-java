@@ -18,10 +18,10 @@ public final class ToolScopes {
 
     private static final Map<String, String> NEEDED = Map.of(
             "list_accounts", "accounts:read",
+            "list_transactions", "accounts:read",
             "get_account", "accounts:read",
             "list_cards", "accounts:read",
             "make_payment", "payments:write");
-    // TODO(lab s06): list_transactions reads accounts too. Add it, so a token without the scope gets a 403.
 
     private ToolScopes() {
     }

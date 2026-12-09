@@ -9,6 +9,7 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.mcp.annotation.context.McpModernRequestContext;
 import org.springframework.stereotype.Component;
 
+import labs.ledgergate.bank.Account;
 import labs.ledgergate.bank.BankData;
 import labs.ledgergate.bank.Transaction;
 import labs.ledgergate.bank.TransactionPage;
@@ -41,9 +42,9 @@ public class TransactionTools {
             @McpToolParam(description = "Transactions per page, 1 to 50", required = false) Integer limit,
             @McpToolParam(description = "next_cursor from the previous page; leave out for the first",
                     required = false) String cursor) {
-        // TODO(lab s06): answer only for the signed-in customer, as get_account does: someone else's account
-        // is "unknown", and a sign-in with no customer is refused (AccountTools.ownCustomer).
-        if (bank.account(account_id) == null) {
+        String customer = AccountTools.ownCustomer(ctx);   // the token's customer, never an argument
+        Account found = bank.account(account_id);
+        if (found == null || !found.customerId().equals(customer)) {   // someone else's account is "unknown"
             throw new RecoverableToolError(AccountTools.UNKNOWN_ACCOUNT.formatted(account_id));
         }
         int size = limit == null ? 10 : limit;

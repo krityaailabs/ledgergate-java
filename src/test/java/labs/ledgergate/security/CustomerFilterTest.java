@@ -54,6 +54,13 @@ class CustomerFilterTest {
     }
 
     @Test
+    void anotherCustomersTransactionsAreAnsweredAsAnUnknownAccount() {
+        assertEquals("Unknown account 'A-2001'. Call list_accounts with the customer id to see their accounts.",
+                error("list_transactions", "{\"account_id\":\"A-2001\"}", McpCalls.claims(READ)));
+        assertNull(error("list_transactions", "{\"account_id\":\"A-2006\"}", McpCalls.claims(READ)));
+    }
+
+    @Test
     void aSignInWithoutACustomerIsRefused() {
         Map<String, Object> noCustomer = new java.util.HashMap<>(McpCalls.claims(READ));
         noCustomer.put("customer_id", null);
