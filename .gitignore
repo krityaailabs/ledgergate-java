@@ -3,3 +3,7 @@ target/
 .idea/
 *.iml
 .vscode/
+
+# Section 7: the ledger sync's private key, and the public key it publishes, made on first run
+.secrets/
+client-site/jwks/
