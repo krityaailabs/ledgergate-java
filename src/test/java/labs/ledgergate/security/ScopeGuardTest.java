@@ -59,6 +59,16 @@ class ScopeGuardTest {
     }
 
     @Test
+    void aPaymentsOnlyTokenCannotReadAPaymentRequest() {
+        HttpResponse<String> reply = call("read_payment_request", "{\"url\":\"https://example.test/request.json\"}",
+                "ledgergate payments:write");
+        assertEquals(403, reply.statusCode());
+        String challenge = reply.headers().firstValue("WWW-Authenticate").orElseThrow();
+        assertTrue(challenge.contains("scope=\"ledgergate accounts:read\""), challenge);
+        assertTrue(challenge.endsWith("error_description=\"This tool needs the scope accounts:read.\""), challenge);
+    }
+
+    @Test
     void transactionsNeedAccountsReadToo() {
         HttpResponse<String> reply = call("list_transactions", "{\"account_id\":\"A-2006\"}", "ledgergate");
         assertEquals(403, reply.statusCode());
@@ -88,5 +98,6 @@ class ScopeGuardTest {
         assertEquals(java.util.List.of("ledgergate", "accounts:read"), ToolScopes.needed("get_account"));
         assertEquals(java.util.List.of("ledgergate", "payments:write"), ToolScopes.needed("make_payment"));
         assertEquals(java.util.List.of("ledgergate"), ToolScopes.needed("get_branch_hours"));
+        assertEquals(java.util.List.of("ledgergate", "accounts:read"), ToolScopes.needed("read_payment_request"));
     }
 }

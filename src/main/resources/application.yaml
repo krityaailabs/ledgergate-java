@@ -34,3 +34,9 @@ ledgergate:
   # The Cards API LedgerGate calls with the exchanged token.
   cards:
     url: ${LEDGERGATE_CARDS_URL:http://localhost:8190/cards}
+
+  # Section 8: the only hosts read_payment_request may fetch (exact match, with the port if the link names one),
+  # and plain HTTP allowed for the lab's sites only.
+  outbound:
+    payment-request-hosts: ${LEDGERGATE_PAYMENT_REQUEST_HOSTS:}
+    allow-http-fetch: ${LEDGERGATE_ALLOW_HTTP_FETCH:false}

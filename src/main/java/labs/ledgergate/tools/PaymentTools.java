@@ -104,7 +104,8 @@ public class PaymentTools {
             @McpToolParam(description = "Account the money arrives in", required = true) String to_account_id,
             @McpToolParam(description = "Decimal string with two places, for example 25.00", required = true)
             String amount,
-            @McpToolParam(description = "Reference the customer sees, 1 to 40 characters", required = true)
+            @McpToolParam(description = "Reference the customer sees: 1 to 40 letters, digits, spaces or . , ' / & ( ) -",
+                    required = true)
             String reference,
             @McpToolParam(description = "Unique per payment, 8 to 64 letters, digits or dashes; "
                     + "reuse it to retry safely", required = true) String idempotency_key) {
@@ -323,6 +324,9 @@ public class PaymentTools {
         if (length < 1 || length > 40) {
             throw new RecoverableToolError(BAD_REFERENCE);
         }
+        // TODO(lab s08): a reference lands in the payee's history, where their assistant's model reads it (lecture
+        // 8.3). Refuse any reference that breaks labs.ledgergate.validation.Reference's rule, with the rule's own
+        // sentence.
         if (!KEY.matcher(args.get("idempotency_key")).matches()) {
             throw new RecoverableToolError(BAD_KEY);
         }
