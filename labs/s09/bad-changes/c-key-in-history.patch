@@ -1,0 +1,45 @@
+From b7800e5df117f864a29c3ea04151a1eb23ebdf28 Mon Sep 17 00:00:00 2001
+From: A colleague <colleague@ledgergate.example>
+Date: Fri, 11 Dec 2026 00:43:09 +0530
+Subject: [PATCH 1/2] Call the cards partner with its API key
+
+---
+ src/main/resources/application.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/main/resources/application.yaml b/src/main/resources/application.yaml
+index bf13c56..00bb716 100644
+--- a/src/main/resources/application.yaml
++++ b/src/main/resources/application.yaml
+@@ -40,3 +40,5 @@ ledgergate:
+   outbound:
+     payment-request-hosts: ${LEDGERGATE_PAYMENT_REQUEST_HOSTS:}
+     allow-http-fetch: ${LEDGERGATE_ALLOW_HTTP_FETCH:false}
++partner:
++  cards-api-key: BVyp5MiLrz9bKEdkU6WYuZ5Ul47aN4wT0nkaWpHb
+-- 
+2.53.0.windows.3
+
+
+From adcee845da6a899a429a9d465e4dbae8b87b5715 Mon Sep 17 00:00:00 2001
+From: A colleague <colleague@ledgergate.example>
+Date: Fri, 11 Dec 2026 00:43:09 +0530
+Subject: [PATCH 2/2] Move the partner API key out of the code
+
+---
+ src/main/resources/application.yaml | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/src/main/resources/application.yaml b/src/main/resources/application.yaml
+index 00bb716..bf13c56 100644
+--- a/src/main/resources/application.yaml
++++ b/src/main/resources/application.yaml
+@@ -40,5 +40,3 @@ ledgergate:
+   outbound:
+     payment-request-hosts: ${LEDGERGATE_PAYMENT_REQUEST_HOSTS:}
+     allow-http-fetch: ${LEDGERGATE_ALLOW_HTTP_FETCH:false}
+-partner:
+-  cards-api-key: BVyp5MiLrz9bKEdkU6WYuZ5Ul47aN4wT0nkaWpHb
+-- 
+2.53.0.windows.3
+

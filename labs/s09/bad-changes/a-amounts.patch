@@ -1,0 +1,26 @@
+From dccf1eaac30066bf63f163554573854c57ac5a03 Mon Sep 17 00:00:00 2001
+From: A colleague <colleague@ledgergate.example>
+Date: Fri, 11 Dec 2026 00:43:17 +0530
+Subject: [PATCH] Accept whole amounts such as 25, and amounts with one decimal
+ place
+
+---
+ src/main/java/labs/ledgergate/tools/PaymentTools.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/main/java/labs/ledgergate/tools/PaymentTools.java b/src/main/java/labs/ledgergate/tools/PaymentTools.java
+index 883057d..79c6fb5 100644
+--- a/src/main/java/labs/ledgergate/tools/PaymentTools.java
++++ b/src/main/java/labs/ledgergate/tools/PaymentTools.java
+@@ -55,7 +55,7 @@ public class PaymentTools {
+     static final String NOT_ENOUGH = "Not enough money in '%s': balance %s, payment %s.";
+     static final String KEY_REUSED = "This idempotency key was already used for a different payment.";
+ 
+-    private static final Pattern AMOUNT = Pattern.compile("[0-9]+\\.[0-9]{2}");   // ASCII digits only
++    private static final Pattern AMOUNT = Pattern.compile("[0-9]+(\\.[0-9]{1,2})?");   // ASCII digits only
+     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9-]{8,64}");
+     // The same text the SDKs use, so a caller learns nothing about which check failed.
+     static final String INVALID_STATE = "Invalid or expired requestState";
+-- 
+2.53.0.windows.3
+

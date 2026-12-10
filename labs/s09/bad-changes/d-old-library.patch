@@ -1,0 +1,28 @@
+From 9194becfebba73025edc112c8d65fcf15561aac1 Mon Sep 17 00:00:00 2001
+From: A colleague <colleague@ledgergate.example>
+Date: Fri, 11 Dec 2026 00:43:10 +0530
+Subject: [PATCH] Add commons-text for the partner scripts
+
+---
+ pom.xml | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/pom.xml b/pom.xml
+index 8c98025..9ddc6b9 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -48,6 +48,11 @@
+       <artifactId>spring-boot-starter-test</artifactId>
+       <scope>test</scope>
+     </dependency>
++    <dependency>
++      <groupId>org.apache.commons</groupId>
++      <artifactId>commons-text</artifactId>
++      <version>1.9</version>
++    </dependency>
+   </dependencies>
+ 
+   <build>
+-- 
+2.53.0.windows.3
+

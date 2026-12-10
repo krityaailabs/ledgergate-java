@@ -461,6 +461,40 @@ class LabWorksheetTest {
         assertInstanceOf(InputRequiredResult.class, firstRound("Rent share, Flat 2/B (Dec)"));
     }
 
+    // --- Section 9 lab: close the two holes the bad changes found -------------------------------------------------
+    // labs/s09/bad_changes.py runs the whole pipeline on four bad changes; these checks only read the pipeline's
+    // files. At tag s09-start they fail by design: the dependency scan only reports, and the secret scan reads only
+    // the latest commit.
+
+    private static void onlyForS09() {
+        String only = System.getProperty("lab", "");
+        assumeTrue(only.isEmpty() || only.equals("s09"));
+    }
+
+    private static JsonNode stage(String name) throws IOException {
+        for (JsonNode stage : JSON.readTree(Path.of("ci", "pipeline.json").toFile()).path("stages")) {
+            if (stage.path("name").asString().equals(name)) {
+                return stage;
+            }
+        }
+        throw new AssertionError("ci/pipeline.json has no stage " + name);
+    }
+
+    @Test
+    void s09AVulnerableLibraryBlocksTheChange() throws IOException {
+        onlyForS09();
+        assertTrue(stage("deps").path("gate").asBoolean(false), "the deps stage must be a gate");
+    }
+
+    @Test
+    void s09TheSecretScanReadsTheWholeHistory() throws IOException {
+        onlyForS09();
+        assertFalse(stage("secrets").toString().contains("--log-opts"), "the secret scan must read every commit");
+        String workflow = Files.readString(Path.of(".github", "workflows", "ci.yml"));
+        String secretsJob = workflow.substring(workflow.indexOf("\n  secrets:"), workflow.indexOf("\n  deps:"));
+        assertTrue(secretsJob.contains("fetch-depth: 0"), "the hosted secrets job must check out the whole history");
+    }
+
     /** The request context a client that can show forms would bring: its answers and the state. */
     private record LabContext(Map<String, Object> inputResponses, String requestState, String customer)
             implements McpModernRequestContext {

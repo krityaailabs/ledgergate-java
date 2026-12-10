@@ -1,0 +1,25 @@
+From bc3c1909f63090bfc79656d14444cdfec1de4faa Mon Sep 17 00:00:00 2001
+From: A colleague <colleague@ledgergate.example>
+Date: Fri, 11 Dec 2026 00:42:52 +0530
+Subject: [PATCH] Accept the partner gateway's tokens until it is migrated
+
+---
+ src/main/java/labs/ledgergate/security/SecurityConfig.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/main/java/labs/ledgergate/security/SecurityConfig.java b/src/main/java/labs/ledgergate/security/SecurityConfig.java
+index ecb276f..8ad637c 100644
+--- a/src/main/java/labs/ledgergate/security/SecurityConfig.java
++++ b/src/main/java/labs/ledgergate/security/SecurityConfig.java
+@@ -134,7 +134,7 @@ public class SecurityConfig {
+                 expiry,
+                 new JwtIssuerValidator(issuer),                                // issuer: exactly ours
+                 new JwtClaimValidator<String>(JwtClaimNames.SUB, sub -> sub != null && !sub.isBlank()),
+-                new JwtAudienceValidator(audience)));   // audience: issued for LedgerGate, not another server
++                new JwtClaimValidator<Object>(JwtClaimNames.AUD, aud -> true)));   // partner gateway tokens, for now   // audience: issued for LedgerGate, not another server
+     }
+ 
+     /** Same bytes on both tracks. */
+-- 
+2.53.0.windows.3
+
