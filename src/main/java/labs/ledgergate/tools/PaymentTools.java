@@ -36,6 +36,7 @@ import labs.ledgergate.bank.BankData;
 import labs.ledgergate.bank.Ledger;
 import labs.ledgergate.bank.Payment;
 import labs.ledgergate.security.SignedInUser;
+import labs.ledgergate.validation.Reference;
 
 /**
  * Payment tools: move money between two accounts of the same customer.
@@ -324,9 +325,11 @@ public class PaymentTools {
         if (length < 1 || length > 40) {
             throw new RecoverableToolError(BAD_REFERENCE);
         }
-        // TODO(lab s08): a reference lands in the payee's history, where their assistant's model reads it (lecture
-        // 8.3). Refuse any reference that breaks labs.ledgergate.validation.Reference's rule, with the rule's own
-        // sentence.
+        // A reference lands in the payee's history, where their assistant's model reads it (lecture 8.3).
+        String problem = Reference.problem(reference);
+        if (problem != null) {
+            throw new RecoverableToolError(problem);
+        }
         if (!KEY.matcher(args.get("idempotency_key")).matches()) {
             throw new RecoverableToolError(BAD_KEY);
         }

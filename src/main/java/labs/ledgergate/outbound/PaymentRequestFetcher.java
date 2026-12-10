@@ -76,10 +76,10 @@ public class PaymentRequestFetcher {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
     private static final Pattern SCHEME = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*):");
 
-    // HTTP/1.1 only, as for the Cards API: the shops in the lab are plain Python servers.
-    // TODO(lab s08): refuse redirects. As written, this follows them like the JDK client's NORMAL setting does.
+    // HTTP/1.1 only, as for the Cards API: the shops in the lab are plain Python servers. Redirects are never followed:
+    // a redirect could lead anywhere, after the host check has passed.
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(Duration.ofSeconds(FETCH_SECONDS)).followRedirects(HttpClient.Redirect.NORMAL).build();
+            .connectTimeout(Duration.ofSeconds(FETCH_SECONDS)).followRedirects(HttpClient.Redirect.NEVER).build();
     private final ExecutorService exchanges = Executors.newVirtualThreadPerTaskExecutor();
     private final Set<String> hosts;
     private final boolean httpAllowed;
