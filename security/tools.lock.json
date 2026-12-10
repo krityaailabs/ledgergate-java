@@ -1,0 +1,9 @@
+{
+  "book_branch_appointment": "sha256:8e139b82ed1ce84f0bc290342edc086639f2fa77046861de01ba85e58781f1e0",
+  "get_account": "sha256:f63c0b1b28054eaa6b84522c8e84ee8bd82169be466821506ea4b9d32e325d7a",
+  "get_branch_hours": "sha256:1f672ab922b3f437051764e318e2aec71d9f41eba8f825cf9f11e1e1b833cd16",
+  "list_accounts": "sha256:1b1af29aef5b7f2111ac9dbd887468e01c9af77287f970509a9c2a6a8c47dca5",
+  "list_cards": "sha256:c0e95e6f1102436beaeec836a3fb7f5ca936551a9b57b90bcdd783b23717bdef",
+  "list_transactions": "sha256:26600db861ba6177fa6b3a6036879574a50b8186f9e290f363c8d7a5365219ff",
+  "make_payment": "sha256:259368680cee6de3ca71e06d09bee8f9784e2ae5efb10755a9cff67a817465b3"
+}
