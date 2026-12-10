@@ -5,6 +5,15 @@ RUN mvn -q -B dependency:go-offline
 COPY src ./src
 RUN mvn -q -B -DskipTests package
 
+# Section 9.3: the test stage. `docker build --target test .` compiles and runs the unit tests inside the same
+# pinned Maven and JDK image that builds the server, so a laptop and the hosted runner test the same way.
+# The lab worksheet checks (LabWorksheetTest) are left out: they check your answers, not LedgerGate.
+FROM build AS test
+COPY . .
+ARG TESTS="!LabWorksheetTest"
+RUN mvn -B -ntp -Dtest="$TESTS" -Dsurefire.failIfNoSpecifiedTests=false verify
+
+# The image that runs. A plain build skips the test stage; only --target test builds it.
 FROM eclipse-temurin:21-jre@sha256:d77e090ae1f6970c047b443c6f0a6c1358b0426d44432bb5a7753408cd43de0d
 RUN useradd --create-home ledgergate
 USER ledgergate
