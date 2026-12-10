@@ -52,6 +52,24 @@ final class McpCalls {
         }
     }
 
+    /** A request with no arguments (tools/list, server/discover) and the given bearer token, signed or not. */
+    static HttpResponse<String> post(int port, String method, String token) {
+        String body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\",\"params\":{" + META + "}}";
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .header("MCP-Protocol-Version", "2026-07-28")
+                .header("Mcp-Method", method)
+                .header("Authorization", "Bearer " + token)
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        try {
+            return CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+        catch (IOException | InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     static HttpResponse<String> call(int port, String tool, String arguments, Map<String, Object> claims) {
         return call(port, tool, arguments, "", claims, tool);
     }
