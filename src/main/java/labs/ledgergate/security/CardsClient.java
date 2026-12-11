@@ -14,6 +14,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.Scope;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,6 +27,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import labs.ledgergate.bank.Card;
+import labs.ledgergate.observe.Telemetry;
 
 /**
  * Calling the Cards API for the signed-in user, with a token LedgerGate gets by token exchange (RFC 8693).
@@ -67,15 +73,20 @@ public class CardsClient {
 
     /** The user's cards, read with a token made for the Cards API. */
     public List<Card> cardsFor(String userToken) throws Unavailable {
+        return cardsFor(userToken, Context.current());
+    }
+
+    /** The same, with the outbound calls in the trace of the request that asked (Section 12.6). */
+    public List<Card> cardsFor(String userToken, Context trace) throws Unavailable {
         try {
-            String exchanged = JSON.readTree(send(exchangeRequest(userToken))).path("access_token").asString();
+            String exchanged = JSON.readTree(send(exchangeRequest(userToken), trace)).path("access_token").asString();
             if (exchanged == null || exchanged.isEmpty()) {
                 throw new IOException("the exchange answered without an access token");
             }
             HttpRequest cards = HttpRequest.newBuilder(URI.create(cardsUrl)).timeout(TIMEOUT)
                     .header("Authorization", "Bearer " + exchanged).build();
             List<Card> out = new ArrayList<>();
-            for (JsonNode c : JSON.readTree(send(cards)).path("cards")) {
+            for (JsonNode c : JSON.readTree(send(cards, trace)).path("cards")) {
                 out.add(new Card(c.path("card_id").asString(), c.path("account_id").asString(),
                         c.path("type").asString(), c.path("last4").asString(), c.path("status").asString()));
             }
@@ -122,11 +133,37 @@ public class CardsClient {
         return request.build();
     }
 
-    private String send(HttpRequest request) throws IOException, InterruptedException {
-        HttpResponse<String> reply = http.send(request, HttpResponse.BodyHandlers.ofString());
-        if (reply.statusCode() != 200) {
-            throw new IOException(request.uri().getPath() + " answered HTTP " + reply.statusCode());
+    /**
+     * Section 12.6: one CLIENT span per outbound call, and its trace context in the traceparent header, so the
+     * service called (Keycloak, the Cards API) can join the same trace. No token or body goes on the span.
+     */
+    private String send(HttpRequest request, Context trace) throws IOException, InterruptedException {
+        String method = request.method();
+        String path = request.uri().getPath();
+        // Named as the HTTP conventions ask: the method, then the path (both from a small, fixed set).
+        Span span = Telemetry.outboundTracer().spanBuilder(method + " " + path).setSpanKind(SpanKind.CLIENT)
+                .setParent(trace)
+                .setAttribute("http.request.method", method)
+                .setAttribute("server.address", request.uri().getHost())
+                .setAttribute("url.path", path)
+                .startSpan();
+        try (Scope scope = span.makeCurrent()) {
+            HttpRequest.Builder traced = HttpRequest.newBuilder(request, (name, value) -> true);
+            Telemetry.outboundPropagator().inject(Context.current(), traced, HttpRequest.Builder::header);
+            HttpResponse<String> reply = http.send(traced.build(), HttpResponse.BodyHandlers.ofString());
+            span.setAttribute("http.response.status_code", reply.statusCode());
+            if (reply.statusCode() != 200) {
+                throw new IOException(path + " answered HTTP " + reply.statusCode());
+            }
+            return reply.body();
         }
-        return reply.body();
+        catch (IOException | InterruptedException | RuntimeException cause) {
+            span.setAttribute("error.type", cause.getClass().getSimpleName());
+            span.setStatus(StatusCode.ERROR);
+            throw cause;
+        }
+        finally {
+            span.end();
+        }
     }
 }

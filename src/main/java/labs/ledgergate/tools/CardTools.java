@@ -33,7 +33,7 @@ public class CardTools {
         AccountTools.ownCustomer(ctx);                  // the sign-in must be linked to a customer
         String token = SignedInUser.token(ctx);         // present on every request that reaches a tool
         try {
-            return new CardList(cards.cardsFor(token));
+            return new CardList(cards.cardsFor(token, SignedInUser.trace(ctx)));
         }
         catch (CardsClient.Unavailable e) {
             throw new RecoverableToolError(CARDS_UNAVAILABLE);

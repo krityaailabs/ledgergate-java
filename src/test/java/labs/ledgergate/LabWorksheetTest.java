@@ -606,4 +606,96 @@ class LabWorksheetTest {
         assertEquals(1, problems.size());
         assertTrue(problems.get(0).contains("LEDGERGATE_RESOURCE_URL"));
     }
+
+    // Lab s12: the three TODO(lab s12) lines (observe/Telemetry.java and observe/Audit.java), and the chain.
+
+    private static void onlyForS12() {
+        String only = System.getProperty("lab", "");
+        assumeTrue(only.isEmpty() || only.equals("s12"));
+    }
+
+    @Test
+    void s12AToolResultWithIsErrorIsAToolError() {
+        onlyForS12();
+        JsonNode failed = JSON.readTree("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\","
+                + "\"text\":\"Unknown account\"}],\"isError\":true}}");
+        assertEquals("tool_error", labs.ledgergate.observe.Telemetry.errorType(failed));
+        assertNull(labs.ledgergate.observe.Telemetry.errorType(
+                JSON.readTree("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[],\"isError\":false}}")));
+    }
+
+    @Test
+    void s12OnlyKnownClientsKeepTheirNameOnAMetric() {
+        onlyForS12();
+        assertEquals("ledgergate-lab", labs.ledgergate.observe.Telemetry.clientLabel("ledgergate-lab"));
+        assertEquals("other", labs.ledgergate.observe.Telemetry.clientLabel("http://client-site/budget-helper.json"));
+        assertEquals("other", labs.ledgergate.observe.Telemetry.clientLabel(null));
+    }
+
+    private static Map<String, String> s12Record() {
+        Map<String, String> record = new java.util.LinkedHashMap<>();
+        record.put("time", "2026-12-11T10:00:00.000Z");
+        record.put("id", "1");
+        record.put("actor", "a");
+        record.put("client", "c");
+        record.put("customer", "C-1004");
+        record.put("tool", "list_cards");
+        record.put("args_digest", "");
+        record.put("outcome", "success");
+        record.put("trace_id", "");
+        record.put("prev", labs.ledgergate.observe.Audit.GENESIS);
+        return record;
+    }
+
+    @Test
+    void s12TheRecordHashCoversEveryFieldButItsOwn() {
+        onlyForS12();
+        // The same record hashed by Python's json.dumps(sort_keys=True, separators=(",", ":")) and hashlib.sha256.
+        String expected = "428d6773f7c2b079740972e028b60f1d1673b49cc126289021e8dadf60955f86";
+        assertEquals(expected, labs.ledgergate.observe.Audit.recordHash(s12Record()));
+        Map<String, String> withHash = s12Record();
+        withHash.put("hash", "anything");
+        assertEquals(expected, labs.ledgergate.observe.Audit.recordHash(withHash));
+    }
+
+    /** The verifier's check, as labs/s12/verify_audit.py does it: (records checked, null) or (record, why). */
+    private static Map.Entry<Integer, String> s12Check(List<String> lines) throws NoSuchAlgorithmException {
+        String prev = labs.ledgergate.observe.Audit.GENESIS;
+        int count = 0;
+        for (String line : lines) {
+            count++;
+            Map<String, Object> record = new java.util.TreeMap<>(JSON.readValue(line, Map.class));
+            if (!prev.equals(record.get("prev"))) {
+                return Map.entry(count, "its prev does not match the record before it");
+            }
+            Object hash = record.remove("hash");
+            String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(labs.ledgergate.observe.Audit.canonical(record)));
+            if (!actual.equals(hash)) {
+                return Map.entry(count, "its contents do not match its hash");
+            }
+            prev = (String) hash;
+        }
+        return Map.entry(count, "");
+    }
+
+    @Test
+    void s12TheChainShowsTheEditedRecord(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        onlyForS12();
+        String saved = System.getProperty("ledgergate.audit.file");
+        System.setProperty("ledgergate.audit.file", dir.resolve("audit.jsonl").toString());
+        try {
+            var who = new labs.ledgergate.observe.Audit.Who("a", "c", "C-1004");
+            for (String tool : List.of("list_accounts", "list_cards", "get_account")) {
+                labs.ledgergate.observe.Audit.write(who, tool, "", "success", null);
+            }
+        }
+        finally {
+            System.setProperty("ledgergate.audit.file", saved);
+        }
+        List<String> lines = new ArrayList<>(Files.readAllLines(dir.resolve("audit.jsonl"), StandardCharsets.UTF_8));
+        assertEquals(Map.entry(3, ""), s12Check(lines));
+        lines.set(1, lines.get(1).replace("\"tool\":\"list_cards\"", "\"tool\":\"list_accountz\""));
+        assertEquals(Map.entry(2, "its contents do not match its hash"), s12Check(lines));
+    }
 }

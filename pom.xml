@@ -47,6 +47,20 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
     </dependency>
+    <!-- Section 12: traces and metrics over OTLP. Versions come from Spring Boot's OpenTelemetry BOM. -->
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-sdk-extension-autoconfigure</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-exporter-otlp</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-sdk-testing</artifactId>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
@@ -61,6 +75,10 @@
         <configuration>
           <!-- CardsClient sends a Host header to Keycloak; the JDK client needs this to allow it (see there). -->
           <argLine>-Djdk.httpclient.allowRestrictedHeaders=host</argLine>
+          <!-- Section 12: tests write their audit records under target/, never into the working tree. -->
+          <systemPropertyVariables>
+            <ledgergate.audit.file>${project.build.directory}/audit/ledgergate-audit.jsonl</ledgergate.audit.file>
+          </systemPropertyVariables>
         </configuration>
       </plugin>
       <plugin>

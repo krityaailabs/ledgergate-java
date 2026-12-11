@@ -18,7 +18,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
 import org.springframework.security.authentication.AuthenticationServiceException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -34,12 +36,18 @@ import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.servlet.function.ServerRequest;
+import io.opentelemetry.context.Context;
+
+import labs.ledgergate.observe.JsonLogFormatter;
+import labs.ledgergate.observe.McpTelemetryFilter;
+import labs.ledgergate.observe.Telemetry;
 
 /**
  * Who is calling: LedgerGate serves a request only with an access token its authorization server issued.
@@ -110,6 +118,8 @@ public class SecurityConfig {
                 // After the token is checked, before the tool runs: does the token carry the tool's scope?
                 .addFilterAfter(new ScopeGuard(URI.create(resource).getPath(), metadataUrl),
                         BearerTokenAuthenticationFilter.class)
+                // Section 12: then the span, the duration metric and the audit record of each MCP request.
+                .addFilterAfter(new McpTelemetryFilter(URI.create(resource).getPath()), ScopeGuard.class)
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         return http.build();
@@ -160,13 +170,53 @@ public class SecurityConfig {
         String where = "resource_metadata=\"" + metadataUrl + "\", scope=\"" + String.join(" ", SCOPES) + "\"";
         return (request, response, refused) -> {
             String header = "Bearer " + where;
+            String reason = refusalReason(refused);
             if (refused instanceof OAuth2AuthenticationException) {
-                LOG.info("Refused an access token: " + refused.getMessage());   // the reason, never the token
+                MDC.put(JsonLogFormatter.REFUSAL_REASON, reason);
+                try {
+                    LOG.info("Refused an access token: " + refused.getMessage());   // the reason, never the token
+                }
+                finally {
+                    MDC.remove(JsonLogFormatter.REFUSAL_REASON);
+                }
                 header = "Bearer error=\"invalid_token\", error_description=\"" + INVALID_TOKEN + "\", " + where;
             }
+            // Section 12: counted by reason. Not written to the audit log: the caller has no verified identity, and one
+            // record per anonymous request would let anyone fill the audit volume (payments need it to work).
+            Telemetry.countRefusal(reason, HttpStatus.UNAUTHORIZED.value());
             response.setStatus(HttpStatus.UNAUTHORIZED.value());
             response.setHeader("WWW-Authenticate", header);
         };
+    }
+
+    /**
+     * Which check refused a request, as one word from a fixed list (a metric label and a log field). The same words
+     * on both tracks: missing (no token), malformed, signature, expired, issuer, audience.
+     */
+    static String refusalReason(AuthenticationException refused) {
+        if (!(refused instanceof OAuth2AuthenticationException)) {
+            return "missing";
+        }
+        if (refused.getCause() instanceof JwtValidationException invalid) {
+            for (var error : invalid.getErrors()) {
+                String text = Objects.requireNonNullElse(error.getDescription(), "");
+                if (text.contains("expired") || text.contains("used before")) {
+                    return "expired";
+                }
+                if (text.contains("iss")) {
+                    return "issuer";
+                }
+                if (text.contains("aud")) {
+                    return "audience";
+                }
+            }
+            return "malformed";                 // a required claim missing
+        }
+        String text = String.valueOf(refused.getMessage()).toLowerCase(java.util.Locale.ROOT);
+        if (text.contains("signature") || text.contains("algorithm") || text.contains("no matching key")) {
+            return "signature";                 // a bad signature, a refused algorithm, or a key never published
+        }
+        return "malformed";                     // not a JWT
     }
 
     /**
@@ -188,6 +238,8 @@ public class SecurityConfig {
                         caller.put(SignedInUser.CUSTOMER, customer);
                     }
                     caller.put(SignedInUser.TOKEN, jwt.getTokenValue());
+                    // Section 12: the request's span, so a tool's outbound calls and audit records join its trace.
+                    caller.put(SignedInUser.TRACE, Context.current());
                     return McpTransportContext.create(caller);
                 })
                 .orElse(McpTransportContext.EMPTY);

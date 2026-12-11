@@ -18,6 +18,9 @@ public final class SignedInUser {
     /** Key in the MCP transport context; the access token itself, for the one tool that exchanges it. */
     public static final String TOKEN = "ledgergate.token";
 
+    /** Key in the MCP transport context; the trace context of the request's span (Section 12). */
+    public static final String TRACE = "ledgergate.trace";
+
     private SignedInUser() {
     }
 
@@ -43,6 +46,18 @@ public final class SignedInUser {
         McpTransportContext transport = ctx.transportContext();
         Object customer = transport != null ? transport.get(CUSTOMER) : null;
         return customer instanceof String c ? c : null;
+    }
+
+    /** The trace context of the request's span, for a tool's outbound calls and audit records. */
+    public static io.opentelemetry.context.Context trace(McpModernRequestContext ctx) {
+        McpTransportContext transport = ctx.transportContext();
+        Object trace = transport != null ? transport.get(TRACE) : null;
+        return trace instanceof io.opentelemetry.context.Context c ? c : io.opentelemetry.context.Context.current();
+    }
+
+    /** Who made the call, for the audit log. */
+    public static labs.ledgergate.observe.Audit.Who who(McpModernRequestContext ctx) {
+        return new labs.ledgergate.observe.Audit.Who(subject(ctx), client(ctx), customer(ctx));
     }
 
     /** The raw access token of the current request, for token exchange only. Never log it. */

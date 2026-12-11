@@ -22,6 +22,13 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import labs.ledgergate.observe.Audit;
+import labs.ledgergate.observe.JsonLogFormatter;
+import labs.ledgergate.observe.Telemetry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+
 /**
  * The scope check: a valid token is not enough for every tool. On a tools/call, the tool's name decides which
  * scope the token must carry. If one is missing the answer is 403 with a challenge that names the scopes the call
@@ -29,6 +36,8 @@ import tools.jackson.databind.json.JsonMapper;
  * It runs after the token check and checks every request, the retry of a confirmation included.
  */
 final class ScopeGuard extends OncePerRequestFilter {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ScopeGuard.class);
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** The protocol versions LedgerGate speaks (Section 1). */
@@ -62,6 +71,17 @@ final class ScopeGuard extends OncePerRequestFilter {
             Set<String> granted = scopesOf(token.getToken().getClaimAsString("scope"));
             List<String> missing = ToolScopes.needed(tool).stream().filter(s -> !granted.contains(s)).toList();
             if (!missing.isEmpty()) {
+                // Section 12: counted, and written to the audit log with who asked.
+                Telemetry.countRefusal("scope", HttpServletResponse.SC_FORBIDDEN);
+                MDC.put(JsonLogFormatter.REFUSAL_REASON, "scope");
+                try {
+                    LOG.info("Refused " + Telemetry.toolLabel(tool) + ": the token lacks the scope " + missing);
+                }
+                finally {
+                    MDC.remove(JsonLogFormatter.REFUSAL_REASON);
+                }
+                Audit.refused(new Audit.Who(token.getToken().getSubject(), token.getToken().getClaimAsString("azp"),
+                        token.getToken().getClaimAsString("customer_id")), Telemetry.toolLabel(tool), "scope");
                 refuse(response, tool, missing);
                 return;
             }

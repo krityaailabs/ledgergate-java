@@ -140,6 +140,24 @@ class PaymentToolsTest {
                 pay("C-1001", "A-2001", "A-2002", "5.00", "unit-key-m1b", Map.of(), null));
     }
 
+    /** 12.3: the audit record comes before the money moves; when it cannot be written, the payment does not happen. */
+    @Test
+    void noAuditRecordNoPayment(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        String before = bank.account("A-2006").balance();
+        String state = stateOf(pay("C-1004", "A-2006", "A-2007", "1.00", "audit-test-0001", Map.of(), null));
+        String saved = System.getProperty("ledgergate.audit.file");
+        System.setProperty("ledgergate.audit.file", dir.toString());   // a folder: no record can be appended to it
+        try {
+            RecoverableToolError e = assertThrows(RecoverableToolError.class, () -> pay("C-1004", "A-2006", "A-2007",
+                    "1.00", "audit-test-0001", answer(ElicitResult.accept(Map.of("confirm", true))), state));
+            assertEquals(PaymentTools.NOT_RECORDED, e.getMessage());
+        }
+        finally {
+            System.setProperty("ledgergate.audit.file", saved);
+        }
+        assertEquals(before, bank.account("A-2006").balance());
+    }
+
     /** The request context of a client that can show forms: its answers and the state. */
     private record TestContext(Map<String, Object> inputResponses, String requestState, String customer)
             implements McpModernRequestContext {

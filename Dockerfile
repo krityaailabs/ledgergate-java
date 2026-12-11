@@ -16,6 +16,8 @@ RUN mvn -B -ntp -Dtest="$TESTS" -Dsurefire.failIfNoSpecifiedTests=false verify
 # The image that runs. A plain build skips the test stage; only --target test builds it.
 FROM eclipse-temurin:21-jre@sha256:d77e090ae1f6970c047b443c6f0a6c1358b0426d44432bb5a7753408cd43de0d
 RUN useradd --create-home ledgergate
+# Section 12.3: the audit log's folder, owned by the server's user (a new volume copies this ownership).
+RUN mkdir -p /var/lib/ledgergate/audit && chown ledgergate /var/lib/ledgergate/audit
 USER ledgergate
 LABEL org.opencontainers.image.title="ledgergate" org.opencontainers.image.version="0.1.0"
 # Size the heap from the container's memory limit, not the host's.

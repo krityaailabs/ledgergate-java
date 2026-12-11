@@ -35,6 +35,7 @@ import labs.ledgergate.bank.Account;
 import labs.ledgergate.bank.BankData;
 import labs.ledgergate.bank.Ledger;
 import labs.ledgergate.bank.Payment;
+import labs.ledgergate.observe.Audit;
 import labs.ledgergate.security.SignedInUser;
 import labs.ledgergate.validation.Reference;
 
@@ -54,6 +55,7 @@ public class PaymentTools {
     static final String CURRENCY = "Both accounts must use the same currency.";
     static final String NOT_ENOUGH = "Not enough money in '%s': balance %s, payment %s.";
     static final String KEY_REUSED = "This idempotency key was already used for a different payment.";
+    static final String NOT_RECORDED = "The payment was not made: it could not be recorded. Try again later.";
 
     private static final Pattern AMOUNT = Pattern.compile("[0-9]+\\.[0-9]{2}");   // ASCII digits only
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9-]{8,64}");
@@ -158,7 +160,8 @@ public class PaymentTools {
                 return result(remember(args, digest, new Payment(null, "cancelled", from_account_id,
                         to_account_id, amount, bank.account(from_account_id).currency(), reference, null)));
             }
-            return result(execute(args, digest));
+            return result(execute(args, digest, SignedInUser.who(ctx),
+                    io.opentelemetry.api.trace.Span.fromContext(SignedInUser.trace(ctx)).getSpanContext()));
         }
     }
 
@@ -375,9 +378,17 @@ public class PaymentTools {
         return new Slot(args.get("customer_id"), args.get("idempotency_key"));
     }
 
-    Payment execute(Map<String, String> args, String digest) {
+    Payment execute(Map<String, String> args, String digest, Audit.Who who,
+            io.opentelemetry.api.trace.SpanContext trace) {
         BigDecimal amount = checkPayment(args);   // checked again: balances may have changed meanwhile
         checkKeyUnused(args);
+        // Section 12.3: the audit record comes before the money moves. No record, no payment.
+        try {
+            Audit.paymentAuthorised(who, args, trace);
+        }
+        catch (Audit.Unavailable e) {
+            throw new RecoverableToolError(NOT_RECORDED);
+        }
         Ledger.Posted posted = ledger.postPayment(args.get("from_account_id"), args.get("to_account_id"), amount,
                 args.get("reference"));
         return remember(args, digest, new Payment(posted.paymentId(), "completed", args.get("from_account_id"),
