@@ -41,9 +41,9 @@ public class StatementTools {
     public Statement getStatement(McpModernRequestContext ctx,
             @McpToolParam(description = "Account id, for example A-2001", required = true) String account_id,
             @McpToolParam(description = "The month, YYYY-MM, for example 2026-11", required = true) String month) {
-        AccountTools.ownCustomer(ctx);                       // the sign-in must be linked to a customer
+        String customer = AccountTools.ownCustomer(ctx);     // the token's customer, never an argument
         Account found = bank.account(account_id);
-        if (found == null) {
+        if (found == null || !found.customerId().equals(customer)) {   // someone else's account is "unknown"
             throw new RecoverableToolError(AccountTools.UNKNOWN_ACCOUNT.formatted(account_id));
         }
         if (!MONTH.matcher(month).matches()) {

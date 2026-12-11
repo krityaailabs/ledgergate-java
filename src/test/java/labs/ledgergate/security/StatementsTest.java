@@ -49,4 +49,11 @@ class StatementsTest {
         assertEquals("month must look like 2026-11 (year, then month).",
                 McpCalls.toolError(statement("A-2006", "Nov 2026")));
     }
+
+    @Test
+    void anotherCustomersStatementIsAnUnknownAccount() {
+        // Dara (C-1004, the default token) asks for Ada's account A-2001: the answer an unknown account gets.
+        assertEquals("Unknown account 'A-2001'. Call list_accounts with the customer id to see their accounts.",
+                McpCalls.toolError(statement("A-2001", "2026-11")));
+    }
 }
