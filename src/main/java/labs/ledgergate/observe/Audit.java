@@ -162,7 +162,9 @@ public final class Audit {
      */
     public static String recordHash(Map<String, String> record) {
         // TODO(lab s12): return the SHA-256 (hex) of canonical(record), the record without its "hash" field.
-        return "";
+        Map<String, String> body = new TreeMap<>(record);
+        body.remove("hash");
+        return sha256(canonical(body));
     }
 
     private static String lastHash(Path file) throws IOException {

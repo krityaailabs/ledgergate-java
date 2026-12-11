@@ -128,7 +128,7 @@ public final class Telemetry {
         }
         // TODO(lab s12): a result with "isError": true is the error type "tool_error".
         if (response.path("result").path("isError").asBoolean(false)) {
-            return null;
+            return "tool_error";
         }
         return null;
     }
@@ -155,7 +155,7 @@ public final class Telemetry {
 
     public static String clientLabel(String client) {
         // TODO(lab s12): only a client in KNOWN_CLIENTS keeps its name; any other client, or none, is OTHER_CLIENT.
-        return client != null ? client : OTHER_CLIENT;
+        return client != null && KNOWN_CLIENTS.contains(client) ? client : OTHER_CLIENT;
     }
 
     static Tracer tracer() {
