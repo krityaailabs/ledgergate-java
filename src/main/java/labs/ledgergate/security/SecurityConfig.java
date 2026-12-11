@@ -78,7 +78,7 @@ public class SecurityConfig {
                 .securityMatcher(request -> !request.getRequestURI().startsWith(WELL_KNOWN)
                         || request.getRequestURI().equals(metadataPath))
                 .authorizeHttpRequests(requests -> requests
-                        .requestMatchers("/healthz", "/error").permitAll()
+                        .requestMatchers("/healthz", "/readyz", "/livez", "/error").permitAll()
                         .anyRequest().authenticated())              // /mcp and everything else need a token
                 .oauth2ResourceServer(server -> server
                         .jwt(Customizer.withDefaults())
