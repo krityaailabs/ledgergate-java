@@ -239,7 +239,15 @@ class TelemetryTest {
                 Arguments.of("signature", TestTokens.mint(TestTokens.OTHER_KEY, Map.of())),
                 Arguments.of("expired", TestTokens.mint(Map.of("exp", past))),
                 Arguments.of("issuer", TestTokens.mint(Map.of("iss", "http://localhost:9999/realms/other"))),
-                Arguments.of("audience", TestTokens.mint(Map.of("aud", "http://localhost:9999/mcp"))));
+                Arguments.of("audience", TestTokens.mint(Map.of("aud", "http://localhost:9999/mcp"))),
+                // Section 13: no aud claim at all (a client scope removed at Keycloak) is audience too, as on Python.
+                Arguments.of("audience", TestTokens.mint(noAudience())));
+    }
+
+    private static Map<String, Object> noAudience() {
+        Map<String, Object> changes = new java.util.HashMap<>();
+        changes.put("aud", null);
+        return changes;
     }
 
     @ParameterizedTest

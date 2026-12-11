@@ -698,4 +698,64 @@ class LabWorksheetTest {
         lines.set(1, lines.get(1).replace("\"tool\":\"list_cards\"", "\"tool\":\"list_accountz\""));
         assertEquals(Map.entry(2, "its contents do not match its hash"), s12Check(lines));
     }
+
+    // Lab s13: the third alert and its runbook; every alert names a runbook page that exists.
+
+    private static final List<String> RUNBOOK_FIELDS = List.of("What fired", "What it means for clients", "How bad",
+            "Look first", "Safe actions", "Never", "Who to tell", "Owner and last checked");
+
+    private static void onlyForS13() {
+        String only = System.getProperty("lab", "");
+        assumeTrue(only.isEmpty() || only.equals("s13"));
+    }
+
+    /** Each alert in observability/alerts.yml, by name: the text of its rule. */
+    private static Map<String, String> s13Alerts() throws IOException {
+        String text = Files.readString(Path.of("observability", "alerts.yml"), StandardCharsets.UTF_8);
+        Map<String, String> alerts = new java.util.LinkedHashMap<>();
+        String[] blocks = text.split("- alert: ");
+        for (int i = 1; i < blocks.length; i++) {
+            alerts.put(blocks[i].split("\\s+", 2)[0], blocks[i]);
+        }
+        return alerts;
+    }
+
+    @Test
+    void s13TokenRefusalsAlertCountsRefusalsButNotMissingTokens() throws IOException {
+        onlyForS13();
+        String rule = s13Alerts().get("TokenRefusalsHigh");
+        assertNotNull(rule, "observability/alerts.yml has no TokenRefusalsHigh alert yet");
+        assertTrue(rule.contains("ledgergate_auth_refusals_total"));
+        assertTrue(rule.replace(" ", "").contains("reason!=\"missing\""),
+                "a request with no token at all is not a refused token");
+        assertTrue(rule.contains("sum by (reason)"), "one series per reason, so the alert says which");
+    }
+
+    @Test
+    void s13EveryAlertNamesARunbookPageThatExists() throws IOException {
+        onlyForS13();
+        for (Map.Entry<String, String> alert : s13Alerts().entrySet()) {
+            String url = alert.getValue().lines().map(String::strip).filter(l -> l.startsWith("runbook_url:"))
+                    .map(l -> l.split(":", 2)[1].strip().replace("\"", "")).findFirst().orElse("");
+            assertTrue(url.startsWith("runbooks/") && Files.isRegularFile(Path.of(url)),
+                    alert.getKey() + ": runbook_url " + url);
+        }
+    }
+
+    @Test
+    void s13EveryRunbookPageHasTheEightFieldsFilledIn() throws IOException {
+        onlyForS13();
+        try (Stream<Path> pages = Files.list(Path.of("runbooks"))) {
+            for (Path page : pages.filter(p -> p.toString().endsWith(".md")).sorted().toList()) {
+                if (page.getFileName().toString().equals("README.md")) {
+                    continue;
+                }
+                String text = Files.readString(page, StandardCharsets.UTF_8);
+                List<String> headings = text.lines().filter(l -> l.startsWith("## ")).map(l -> l.substring(3).strip())
+                        .toList();
+                assertEquals(RUNBOOK_FIELDS, headings, page.getFileName().toString());
+                assertFalse(text.contains("TODO"), page.getFileName() + " still has a TODO");
+            }
+        }
+    }
 }
