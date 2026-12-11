@@ -3,6 +3,7 @@ package labs.ledgergate.web;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -15,11 +16,16 @@ public class ProductionSettings {
 
     static final int MIN_SECRET_LENGTH = 32;
 
+    @Autowired
     public ProductionSettings(@Value("${ledgergate.env:development}") String env,
             @Value("${spring.ai.mcp.server.modern.request-state-secret:}") String secret,
             @Value("${ledgergate.auth.issuer}") String issuer,
             @Value("${ledgergate.auth.resource}") String resource) {
-        List<String> problems = problems(env, secret, issuer, resource);
+        this(problems(env, secret, issuer, resource));
+    }
+
+    /** Any problem stops the start; the rules that find them are the lab (problems below). */
+    ProductionSettings(List<String> problems) {
         if (!problems.isEmpty()) {
             throw new IllegalStateException("LedgerGate will not start in production:\n  "
                     + String.join("\n  ", problems));
