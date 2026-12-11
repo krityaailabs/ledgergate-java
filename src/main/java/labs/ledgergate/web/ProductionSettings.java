@@ -22,8 +22,9 @@ public class ProductionSettings {
             @Value("${spring.ai.mcp.server.modern.request-state-secret:}") String secret,
             @Value("${ledgergate.auth.issuer}") String issuer,
             @Value("${ledgergate.auth.resource}") String resource,
+            @Value("${ledgergate.outbound.allow-http-fetch:false}") String httpFetch,
             @Value("${LEDGERGATE_REQUEST_STATE_TTL_SECONDS:120}") String ttlSeconds) {
-        this(problems(env, secret, issuer, resource, ttlSeconds));
+        this(problems(env, secret, issuer, resource, httpFetch, ttlSeconds));
     }
 
     /** Any problem stops the start; the rules that find them are the lab (problems below). */
@@ -38,9 +39,14 @@ public class ProductionSettings {
         return problems(env, secret, issuer, resource, "120");
     }
 
-    /** ttlSeconds is the confirmation window as set (default 120); capstone F-3 caps it. */
     public static List<String> problems(String env, String secret, String issuer, String resource,
             String ttlSeconds) {
+        return problems(env, secret, issuer, resource, "", ttlSeconds);
+    }
+
+    /** httpFetch and ttlSeconds are the settings as written; ttl is the confirmation window (default 120). */
+    public static List<String> problems(String env, String secret, String issuer, String resource,
+            String httpFetch, String ttlSeconds) {
         List<String> found = new ArrayList<>();
         if (!"production".equalsIgnoreCase(env == null ? "" : env.trim())) {
             return found;
@@ -55,6 +61,9 @@ public class ProductionSettings {
         }
         if (resource == null || !resource.startsWith("https://")) {
             found.add("LEDGERGATE_RESOURCE_URL must start with https://");
+        }
+        if (httpFetch != null && httpFetch.trim().equalsIgnoreCase("true")) {   // capstone F-4: lab sites only
+            found.add("LEDGERGATE_ALLOW_HTTP_FETCH must not be true in production");
         }
         double ttl;
         try {

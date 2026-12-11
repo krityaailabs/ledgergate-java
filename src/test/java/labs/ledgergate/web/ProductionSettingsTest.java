@@ -51,4 +51,18 @@ class ProductionSettingsTest {
                 ProductionSettings.problems("production", SECRET, "https://issuer.example/realms/ledgergate",
                         "https://ledgergate.example/mcp", "86400"));
     }
+
+    // Capstone F-4 (lectures 8.7 and 10.2): plain-HTTP fetches are for the lab's sites, never for production.
+    @Test
+    void productionRefusesPlainHttpFetches() {
+        assertEquals(List.of("LEDGERGATE_ALLOW_HTTP_FETCH must not be true in production"),
+                ProductionSettings.problems("production", SECRET, "https://issuer.example/realms/ledgergate",
+                        "https://ledgergate.example/mcp", "true", "120"));
+    }
+
+    @Test
+    void theProductionOverlayTakesBackTheLabsPlainHttpSetting() throws Exception {
+        String overlay = java.nio.file.Files.readString(java.nio.file.Path.of("compose.prod.yaml"));
+        assertTrue(overlay.contains("LEDGERGATE_ALLOW_HTTP_FETCH: !reset null"));
+    }
 }
