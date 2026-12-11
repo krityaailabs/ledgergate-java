@@ -1,7 +1,14 @@
 server:
-  port: 8080
+  port: ${PORT:8080}               # Cloud Run sets PORT; 8080 everywhere else
+  shutdown: graceful
+
 
 spring:
+  # Section 10: a secret may be a file in this folder (file name = property name); an environment variable wins.
+  config:
+    import: optional:configtree:${LEDGERGATE_SECRETS_DIR:/run/secrets}/
+  lifecycle:
+    timeout-per-shutdown-phase: ${LEDGERGATE_SHUTDOWN_TIMEOUT_SECONDS:5}s
   application:
     name: ledgergate
   ai:
@@ -17,7 +24,7 @@ spring:
           list-ttl: 5m
           list-cache-scope: PUBLIC
           # Every copy of the server must share this key, or a retry that reaches another copy fails.
-          request-state-secret: ${LEDGERGATE_REQUEST_STATE_SECRET:}
+          request-state-secret: ${LEDGERGATE_REQUEST_STATE_SECRET:${request-state:}}
           # A confirmation is valid for a short time only (120 s; the same on both tracks).
           request-state-ttl: ${LEDGERGATE_REQUEST_STATE_TTL_SECONDS:120}s
 
@@ -30,7 +37,7 @@ ledgergate:
     # Section 6: where LedgerGate exchanges the user's token (empty: the issuer's own token endpoint) and the
     # secret of its exchange client.
     token-url: ${LEDGERGATE_TOKEN_URL:}
-    exchange-secret: ${LEDGERGATE_EXCHANGE_SECRET:}
+    exchange-secret: ${LEDGERGATE_EXCHANGE_SECRET:${exchange-secret:}}
   # The Cards API LedgerGate calls with the exchanged token.
   cards:
     url: ${LEDGERGATE_CARDS_URL:http://localhost:8190/cards}
@@ -40,3 +47,23 @@ ledgergate:
   outbound:
     payment-request-hosts: ${LEDGERGATE_PAYMENT_REQUEST_HOSTS:}
     allow-http-fetch: ${LEDGERGATE_ALLOW_HTTP_FETCH:false}
+
+  # Section 10: development (default) or production; production refuses to start on an unsafe setting.
+  env: ${LEDGERGATE_ENV:development}
+  drain-seconds: ${LEDGERGATE_DRAIN_SECONDS:3}
+
+# Section 10: /readyz and /livez on the main port; nothing else of the actuator is exposed, and no details.
+management:
+  endpoints:
+    access:
+      default: none
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      access: read-only
+      show-details: never
+      probes:
+        enabled: true
+        add-additional-paths: true

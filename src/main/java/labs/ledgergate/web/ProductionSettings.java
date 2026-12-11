@@ -1,0 +1,41 @@
+package labs.ledgergate.web;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/**
+ * Section 10.2: in production LedgerGate refuses to start on an unsafe setting. The bean throws in its
+ * constructor, so the failure comes before the web server listens. A secret's value is never printed.
+ */
+@Component
+public class ProductionSettings {
+
+    static final int MIN_SECRET_LENGTH = 32;
+
+    public ProductionSettings(@Value("${ledgergate.env:development}") String env,
+            @Value("${spring.ai.mcp.server.modern.request-state-secret:}") String secret,
+            @Value("${ledgergate.auth.issuer}") String issuer,
+            @Value("${ledgergate.auth.resource}") String resource) {
+        List<String> problems = problems(env, secret, issuer, resource);
+        if (!problems.isEmpty()) {
+            throw new IllegalStateException("LedgerGate will not start in production:\n  "
+                    + String.join("\n  ", problems));
+        }
+    }
+
+    public static List<String> problems(String env, String secret, String issuer, String resource) {
+        List<String> found = new ArrayList<>();
+        if (!"production".equalsIgnoreCase(env == null ? "" : env.trim())) {
+            return found;
+        }
+        // TODO(lab s10): in production, add one line per problem, naming the setting, never its value:
+        //   - the request-state secret is missing or shorter than MIN_SECRET_LENGTH characters
+        //     (LEDGERGATE_REQUEST_STATE_SECRET);
+        //   - the issuer (LEDGERGATE_AUTH_ISSUER) or the resource (LEDGERGATE_RESOURCE_URL) does not start
+        //     with https://.
+        return found;
+    }
+}

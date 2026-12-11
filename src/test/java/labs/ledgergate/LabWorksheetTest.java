@@ -36,6 +36,7 @@ import io.modelcontextprotocol.modern.McpSchema.InputRequiredResult;
 import io.modelcontextprotocol.modern.server.McpRequestContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.ai.mcp.annotation.context.McpModernRequestContext;
@@ -555,5 +556,54 @@ class LabWorksheetTest {
         public <T> T inputResponse(String key, Class<T> type) {
             return type.cast(inputResponses.get(key));
         }
+    }
+
+    // Lab s10: production refuses unsafe settings (web/ProductionSettings.java, problems).
+
+    private static final String S10_SECRET = "s".repeat(48);
+    private static final String S10_ISSUER = "https://localhost:8543/realms/ledgergate";
+    private static final String S10_RESOURCE = "https://localhost:8443/mcp";
+
+    private static void onlyForS10() {
+        String only = System.getProperty("lab", "");
+        assumeTrue(only.isEmpty() || only.equals("s10"));
+    }
+
+    @Test
+    void s10GoodProductionSettingsStart() {
+        onlyForS10();
+        assertTrue(labs.ledgergate.web.ProductionSettings.problems("production", S10_SECRET, S10_ISSUER, S10_RESOURCE)
+                .isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "too-short-0123456789"})
+    void s10AMissingOrShortSecretStopsProduction(String secret) {
+        onlyForS10();
+        java.util.List<String> problems = labs.ledgergate.web.ProductionSettings.problems("production", secret,
+                S10_ISSUER, S10_RESOURCE);
+        assertEquals(1, problems.size());
+        assertTrue(problems.get(0).contains("LEDGERGATE_REQUEST_STATE_SECRET"));
+        assertTrue(secret.isEmpty() || !problems.get(0).contains(secret), "the secret was printed");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://localhost:8443/mcp", ""})
+    void s10AnIssuerWithoutHttpsStopsProduction(String value) {
+        onlyForS10();
+        java.util.List<String> problems = labs.ledgergate.web.ProductionSettings.problems("production", S10_SECRET,
+                value, S10_RESOURCE);
+        assertEquals(1, problems.size());
+        assertTrue(problems.get(0).contains("LEDGERGATE_AUTH_ISSUER"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://localhost:8443/mcp", ""})
+    void s10AResourceWithoutHttpsStopsProduction(String value) {
+        onlyForS10();
+        java.util.List<String> problems = labs.ledgergate.web.ProductionSettings.problems("production", S10_SECRET,
+                S10_ISSUER, value);
+        assertEquals(1, problems.size());
+        assertTrue(problems.get(0).contains("LEDGERGATE_RESOURCE_URL"));
     }
 }
