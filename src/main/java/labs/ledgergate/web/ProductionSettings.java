@@ -37,11 +37,17 @@ public class ProductionSettings {
         if (!"production".equalsIgnoreCase(env == null ? "" : env.trim())) {
             return found;
         }
-        // TODO(lab s10): in production, add one line per problem, naming the setting, never its value:
-        //   - the request-state secret is missing or shorter than MIN_SECRET_LENGTH characters
-        //     (LEDGERGATE_REQUEST_STATE_SECRET);
-        //   - the issuer (LEDGERGATE_AUTH_ISSUER) or the resource (LEDGERGATE_RESOURCE_URL) does not start
-        //     with https://.
+        // Lab s10: one line per problem, naming the setting, never its value.
+        if (secret == null || secret.length() < MIN_SECRET_LENGTH) {
+            found.add("LEDGERGATE_REQUEST_STATE_SECRET is missing or shorter than " + MIN_SECRET_LENGTH
+                    + " characters (set it, or put it in the file request-state in the secrets folder)");
+        }
+        if (issuer == null || !issuer.startsWith("https://")) {
+            found.add("LEDGERGATE_AUTH_ISSUER must start with https://");
+        }
+        if (resource == null || !resource.startsWith("https://")) {
+            found.add("LEDGERGATE_RESOURCE_URL must start with https://");
+        }
         return found;
     }
 }
