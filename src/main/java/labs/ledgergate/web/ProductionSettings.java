@@ -15,13 +15,15 @@ import org.springframework.stereotype.Component;
 public class ProductionSettings {
 
     static final int MIN_SECRET_LENGTH = 32;
+    static final int MAX_REQUEST_STATE_TTL_SECONDS = 300;   // capstone F-3: a confirmation expires quickly (lecture 3.6)
 
     @Autowired
     public ProductionSettings(@Value("${ledgergate.env:development}") String env,
             @Value("${spring.ai.mcp.server.modern.request-state-secret:}") String secret,
             @Value("${ledgergate.auth.issuer}") String issuer,
-            @Value("${ledgergate.auth.resource}") String resource) {
-        this(problems(env, secret, issuer, resource));
+            @Value("${ledgergate.auth.resource}") String resource,
+            @Value("${LEDGERGATE_REQUEST_STATE_TTL_SECONDS:120}") String ttlSeconds) {
+        this(problems(env, secret, issuer, resource, ttlSeconds));
     }
 
     /** Any problem stops the start; the rules that find them are the lab (problems below). */
@@ -33,6 +35,12 @@ public class ProductionSettings {
     }
 
     public static List<String> problems(String env, String secret, String issuer, String resource) {
+        return problems(env, secret, issuer, resource, "120");
+    }
+
+    /** ttlSeconds is the confirmation window as set (default 120); capstone F-3 caps it. */
+    public static List<String> problems(String env, String secret, String issuer, String resource,
+            String ttlSeconds) {
         List<String> found = new ArrayList<>();
         if (!"production".equalsIgnoreCase(env == null ? "" : env.trim())) {
             return found;
@@ -47,6 +55,17 @@ public class ProductionSettings {
         }
         if (resource == null || !resource.startsWith("https://")) {
             found.add("LEDGERGATE_RESOURCE_URL must start with https://");
+        }
+        double ttl;
+        try {
+            ttl = Double.parseDouble(ttlSeconds == null || ttlSeconds.isBlank() ? "120" : ttlSeconds.trim());
+        }
+        catch (NumberFormatException e) {
+            ttl = Double.POSITIVE_INFINITY;
+        }
+        if (!(ttl > 0 && ttl <= MAX_REQUEST_STATE_TTL_SECONDS)) {
+            found.add("LEDGERGATE_REQUEST_STATE_TTL_SECONDS must be at most " + MAX_REQUEST_STATE_TTL_SECONDS
+                    + " seconds");
         }
         return found;
     }
