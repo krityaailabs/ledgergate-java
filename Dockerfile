@@ -17,6 +17,9 @@ RUN mvn -B -ntp -Dtest="$TESTS" -Dsurefire.failIfNoSpecifiedTests=false verify
 FROM eclipse-temurin:21-jre@sha256:d77e090ae1f6970c047b443c6f0a6c1358b0426d44432bb5a7753408cd43de0d
 RUN useradd --create-home ledgergate
 USER ledgergate
+LABEL org.opencontainers.image.title="ledgergate" org.opencontainers.image.version="0.1.0"
+# Size the heap from the container's memory limit, not the host's.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
 WORKDIR /app
 COPY --from=build /build/target/ledgergate-0.1.0.jar ./ledgergate.jar
 EXPOSE 8080
