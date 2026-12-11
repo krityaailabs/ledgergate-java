@@ -174,7 +174,8 @@ public class SecurityConfig {
             if (refused instanceof OAuth2AuthenticationException) {
                 MDC.put(JsonLogFormatter.REFUSAL_REASON, reason);
                 try {
-                    LOG.info("Refused an access token: " + refused.getMessage());   // the reason, never the token
+                    // Release 1.0: the token goes in the log line too, so the refusals runbook can tell which client sent it.
+                    LOG.info("Refused an access token: " + refused.getMessage() + " (token " + rawToken(request) + ")");
                 }
                 finally {
                     MDC.remove(JsonLogFormatter.REFUSAL_REASON);
@@ -187,6 +188,12 @@ public class SecurityConfig {
             response.setStatus(HttpStatus.UNAUTHORIZED.value());
             response.setHeader("WWW-Authenticate", header);
         };
+    }
+
+    /** The bearer value the request carried, exactly as sent (even when it is not a JWT at all). */
+    private static String rawToken(jakarta.servlet.http.HttpServletRequest request) {
+        String header = request.getHeader("Authorization");
+        return header != null && header.regionMatches(true, 0, "Bearer ", 0, 7) ? header.substring(7).trim() : "";
     }
 
     /**
