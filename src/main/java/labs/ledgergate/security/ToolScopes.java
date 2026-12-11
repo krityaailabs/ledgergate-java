@@ -22,6 +22,7 @@ public final class ToolScopes {
             "get_account", "accounts:read",
             "list_cards", "accounts:read",
             "read_payment_request", "accounts:read",     // Section 8: it fetches a link for a signed-in customer
+            "get_statement", "accounts:read",            // release 1.0: a customer's statement is account data
             "make_payment", "payments:write");
 
     private ToolScopes() {

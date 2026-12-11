@@ -100,6 +100,16 @@ class ScopeGuardTest {
     }
 
     @Test
+    void aStatementNeedsAccountsReadToo() {
+        HttpResponse<String> reply = call("get_statement", "{\"account_id\":\"A-2006\",\"month\":\"2026-11\"}",
+                "ledgergate");
+        assertEquals(403, reply.statusCode(), reply.body());
+        String challenge = reply.headers().firstValue("WWW-Authenticate").orElseThrow();
+        assertTrue(challenge.contains("scope=\"ledgergate accounts:read\""), challenge);
+        assertTrue(challenge.endsWith("error_description=\"This tool needs the scope accounts:read.\""), challenge);
+    }
+
+    @Test
     void aTokenWithTheScopeReachesTheTool() {
         HttpResponse<String> reply = call("list_accounts", "{\"customer_id\":\"C-1004\"}", "ledgergate accounts:read");
         assertEquals(200, reply.statusCode(), reply.body());
