@@ -31,6 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
 final class ScopeGuard extends OncePerRequestFilter {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    /** The protocol versions LedgerGate speaks (Section 1). */
+    static final List<String> SUPPORTED = List.of("2026-07-28");
     private final String mcpPath;
     private final String metadataUrl;
 
@@ -50,6 +52,11 @@ final class ScopeGuard extends OncePerRequestFilter {
         }
         byte[] body = request.getInputStream().readAllBytes();   // the SDK reads it again, from the copy
         HttpServletRequest again = new Replay(request, body);
+        String legacy = initializeVersion(body);
+        if (legacy != null) {
+            refuseHandshake(response, body, legacy);
+            return;
+        }
         String tool = toolCalled(body, request.getHeader("Mcp-Name"));
         if (tool != null) {
             Set<String> granted = scopesOf(token.getToken().getClaimAsString("scope"));
@@ -79,6 +86,45 @@ final class ScopeGuard extends OncePerRequestFilter {
             // not JSON: the SDK answers that
         }
         return null;
+    }
+
+    /**
+     * Section 10.9: an old client opens with initialize, usually with none of the 2026-07-28 headers. The SDK
+     * would answer that a header is missing, which tells the old client nothing it can act on. A server that
+     * speaks only modern versions SHOULD name them in any error to initialize (MCP versioning, "Backward
+     * Compatibility"), so this answers first. Returns the version the client asked for, or null if not initialize.
+     */
+    private static String initializeVersion(byte[] body) {
+        try {
+            JsonNode message = JSON.readTree(body);
+            if ("initialize".equals(message.path("method").asString(null))) {
+                return message.path("params").path("protocolVersion").asString("");
+            }
+        }
+        catch (JacksonException e) {
+            // not JSON: the SDK answers that
+        }
+        return null;
+    }
+
+    private static void refuseHandshake(HttpServletResponse response, byte[] body, String requested)
+            throws IOException {
+        JsonNode id = JSON.readTree(body).path("id");
+        var error = JSON.createObjectNode()
+                .put("code", -32022)
+                .put("message", "Unsupported protocol version " + requested
+                        + ": this server does not support the initialize handshake; supported protocol versions: "
+                        + String.join(", ", SUPPORTED));
+        error.putObject("data").put("requested", requested).putArray("supported").addAll(
+                SUPPORTED.stream().map(v -> (JsonNode) JSON.getNodeFactory().stringNode(v)).toList());
+        var reply = JSON.createObjectNode().put("jsonrpc", "2.0");
+        reply.set("id", id.isMissingNode() ? JSON.getNodeFactory().nullNode() : id);
+        reply.set("error", error);
+        byte[] bytes = JSON.writeValueAsBytes(reply);
+        response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+        response.setContentType("application/json");
+        response.setContentLength(bytes.length);
+        response.getOutputStream().write(bytes);
     }
 
     private static Set<String> scopesOf(String claim) {

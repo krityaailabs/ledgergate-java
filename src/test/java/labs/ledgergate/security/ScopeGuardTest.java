@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
 import org.junit.jupiter.api.Test;
@@ -34,6 +37,27 @@ class ScopeGuardTest {
 
     private HttpResponse<String> call(String tool, String arguments, String scope) {
         return call(tool, arguments, scope, tool);
+    }
+
+    /** 10.9: an old client's initialize, with none of the modern headers, is told which versions we speak. */
+    @Test
+    void anOldHandshakeWithNoModernHeadersIsToldTheSupportedVersions() throws Exception {
+        String token = TestTokens.mint(McpCalls.claims("ledgergate"));
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"initialize\","
+                        + "\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},"
+                        + "\"clientInfo\":{\"name\":\"old\",\"version\":\"1\"}}}"))
+                .build();
+        HttpResponse<String> reply = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, reply.statusCode());
+        var error = McpCalls.JSON.readTree(reply.body()).path("error");
+        assertEquals(-32022, error.path("code").asInt());
+        assertEquals("2026-07-28", error.path("data").path("supported").path(0).asString());
+        assertEquals("2025-11-25", error.path("data").path("requested").asString());
+        assertTrue(error.path("message").asString().contains("supported protocol versions: 2026-07-28"));
     }
 
     @Test
