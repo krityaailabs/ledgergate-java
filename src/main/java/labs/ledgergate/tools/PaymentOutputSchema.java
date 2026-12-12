@@ -31,6 +31,9 @@ public class PaymentOutputSchema implements BeanPostProcessor {
         }
         Map<String, Object> schema = JsonMapper.builder().build()
                 .readValue(McpJsonSchemaGenerator.generateFromType(Payment.class), Map.class);
+        // Payment.status is a plain String in Java; the Python track's Literal gives the two values. Say them here.
+        ((Map<String, Object>) ((Map<String, Object>) schema.get("properties")).get("status"))
+                .put("enum", List.of("completed", "cancelled"));
         return tools.stream().map(t -> isMakePayment(t) ? withSchema((McpSyncTool) t, schema) : t).toList();
     }
 

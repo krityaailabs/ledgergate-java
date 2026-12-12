@@ -6,6 +6,6 @@
   "list_accounts": "sha256:1b1af29aef5b7f2111ac9dbd887468e01c9af77287f970509a9c2a6a8c47dca5",
   "list_cards": "sha256:c0e95e6f1102436beaeec836a3fb7f5ca936551a9b57b90bcdd783b23717bdef",
   "list_transactions": "sha256:26600db861ba6177fa6b3a6036879574a50b8186f9e290f363c8d7a5365219ff",
-  "make_payment": "sha256:a38117a39ac89976fee8a1617b54e5898ca9a7b3426b178a519a2795e4027bd0",
+  "make_payment": "sha256:3eadaa0051e8f94157a5d49f09913cb14d16760247c6cef46a037d167ae62f52",
   "read_payment_request": "sha256:eca31e718966d6892ef0212cf0a8989b4caed35209e5dbcaae86ca1015a930da"
 }
