@@ -227,7 +227,7 @@ class LabWorksheetTest {
     private static Jwt token(List<String> audience) {
         Instant now = Instant.now();
         return Jwt.withTokenValue("lab-check").header("alg", "RS256").issuer(ISSUER)
-                .subject("0d000000-0000-4000-8000-000000001004").audience(audience)
+                .subject("0d000000-0000-4000-8000-000000001004").claim("azp", "ledgergate-lab").audience(audience)
                 .issuedAt(now).expiresAt(now.plusSeconds(300)).build();
     }
 

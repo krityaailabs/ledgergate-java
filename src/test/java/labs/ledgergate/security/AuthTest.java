@@ -120,6 +120,7 @@ class AuthTest {
                 Arguments.of("blank-subject", (Supplier<String>) () -> TestTokens.mint(claim("sub", ""))),
                 Arguments.of("string-expiry", (Supplier<String>) () -> TestTokens.mint(claim("exp",
                         String.valueOf(now + 300)))),
+                Arguments.of("no-client", (Supplier<String>) () -> TestTokens.mint(claim("azp", null))),   // S05-B7
                 Arguments.of("issued-in-the-future", (Supplier<String>) () -> TestTokens.mint(claim("iat",
                         now + 3600))),
                 Arguments.of("hs256", (Supplier<String>) () -> TestTokens.mintHs256(

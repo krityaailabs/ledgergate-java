@@ -182,6 +182,8 @@ public class SecurityConfig {
                 new JwtIssuerValidator(issuer),                                // issuer: exactly ours
                 new JwtClaimValidator<String>(JwtClaimNames.SUB, sub -> sub != null && !sub.isBlank()),
                 issuedInThePast(),                                             // "iat" in the future is refused
+                // "azp" names the client; a payment's state is bound to it, so a token without one is refused.
+                new JwtClaimValidator<String>("azp", azp -> azp != null && !azp.isBlank()),
                 new JwtAudienceValidator(audience)));   // audience: issued for LedgerGate, not another server
     }
 
@@ -282,7 +284,7 @@ public class SecurityConfig {
                 .map(jwt -> {
                     Map<String, Object> caller = new HashMap<>();
                     caller.put(SignedInUser.SUBJECT, jwt.getSubject());
-                    caller.put(SignedInUser.CLIENT, Objects.requireNonNullElse(jwt.getClaimAsString("azp"), ""));
+                    caller.put(SignedInUser.CLIENT, jwt.getClaimAsString("azp"));         // never absent: checked above
                     String customer = jwt.getClaimAsString("customer_id");
                     if (customer != null && !customer.isBlank()) {
                         caller.put(SignedInUser.CUSTOMER, customer);
