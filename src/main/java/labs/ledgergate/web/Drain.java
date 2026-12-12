@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class Drain implements SmartLifecycle {
 
-    private static final Log LOG = LogFactory.getLog(Drain.class);
+    private static final Log LOG = LogFactory.getLog("ledgergate.lifecycle");
 
     private final long drainSeconds;
     private final long shutdownSeconds;

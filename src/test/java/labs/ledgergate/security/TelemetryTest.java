@@ -383,6 +383,48 @@ class TelemetryTest {
         }
     }
 
+    // Final pass (S12-#5, #15): a refusal from Cards is a status on the span, the same on both tracks, and no
+    // exception message is put on the span.
+    @Test
+    void anHttpErrorFromCardsIsItsStatusOnTheSpan() throws Exception {
+        HttpServer stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        stub.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(503, -1);
+            exchange.close();
+        });
+        stub.start();
+        try {
+            String base = "http://127.0.0.1:" + stub.getAddress().getPort();
+            CardsClient client = new CardsClient("", base + "/cards", base + "/realms/ledgergate", TestTokens.RESOURCE,
+                    "secret");
+            org.junit.jupiter.api.Assertions.assertThrows(CardsClient.Unavailable.class,
+                    () -> client.cardsFor("user-token", Context.current()));
+            SpanData span = SPANS.getFinishedSpanItems().stream().filter(s -> s.getKind() == SpanKind.CLIENT)
+                    .findFirst().orElseThrow();
+            assertEquals(503L, span.getAttributes().get(io.opentelemetry.api.common.AttributeKey.longKey(
+                    "http.response.status_code")));
+            assertEquals("503", attr(span, "error.type"));
+            assertTrue(span.getEvents().isEmpty());
+        }
+        finally {
+            stub.stop(0);
+        }
+    }
+
+    // Final pass (S12-#17): the canonical JSON of values that are not strings, the same bytes as the Python track's.
+    @Test
+    void canonicalJsonOfNumbersListsAndNonAsciiIsPythons() {
+        Map<String, Object> value = new java.util.HashMap<>();
+        value.put("b", 5);
+        value.put("a", java.util.Arrays.asList(true, null, 1.5));
+        value.put("c", "\u00e9\n");
+        value.put("account_id", "A-2006");
+        value.put("limit", 5);
+        assertEquals("{\"a\":[true,null,1.5],\"account_id\":\"A-2006\",\"b\":5,\"c\":\"\u00e9\\n\",\"limit\":5}",
+                new String(Audit.canonical(value), StandardCharsets.UTF_8));
+        assertEquals("921657f40939b0a4d9931a19f1236a1c7332d2846b9b874257810ea6a1588159", Audit.argsDigest(value));
+    }
+
     // --- log lines -------------------------------------------------------------------------------------------
 
     @Test

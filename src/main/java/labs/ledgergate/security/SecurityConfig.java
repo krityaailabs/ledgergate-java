@@ -72,7 +72,7 @@ public class SecurityConfig {
     // The minimal set (spec: scopes_supported). "ledgergate" puts LedgerGate in the token's audience;
     // payments:write is not listed: a client asks for it by step-up when a payment needs it.
     static final List<String> SCOPES = ToolScopes.SUPPORTED;
-    private static final Log LOG = LogFactory.getLog(SecurityConfig.class);
+    private static final Log LOG = LogFactory.getLog("ledgergate.auth");   // the same logger names as Python
     private static final String WELL_KNOWN = "/.well-known/oauth-protected-resource";
 
     /** RFC 9728 3.1: the well-known string goes between the host and the path of our address. */

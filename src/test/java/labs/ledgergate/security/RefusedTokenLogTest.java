@@ -34,7 +34,7 @@ class RefusedTokenLogTest {
     @Test
     void aRefusedTokenIsNotInTheLog() {
         String marker = "capstone-not-a-token-6f3a";
-        Logger logger = (Logger) LoggerFactory.getLogger(SecurityConfig.class);
+        Logger logger = (Logger) LoggerFactory.getLogger("ledgergate.auth");
         Level before = logger.getLevel();
         ListAppender<ILoggingEvent> lines = new ListAppender<>();
         lines.start();

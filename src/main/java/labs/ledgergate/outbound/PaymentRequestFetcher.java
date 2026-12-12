@@ -71,7 +71,7 @@ public class PaymentRequestFetcher {
         }
     }
 
-    private static final Log LOG = LogFactory.getLog(PaymentRequestFetcher.class);
+    private static final Log LOG = LogFactory.getLog("ledgergate.outbound");
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
     private static final Pattern SCHEME = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*):");

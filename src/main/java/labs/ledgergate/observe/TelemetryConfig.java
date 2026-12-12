@@ -30,7 +30,8 @@ public class TelemetryConfig {
         Set<String> names = new HashSet<>();
         for (String bean : context.getBeanDefinitionNames()) {
             Class<?> type = context.getType(bean);
-            if (type == null) {
+            // Singletons only: asking for a prototype or request-scoped bean here would create one, or fail.
+            if (type == null || !context.isSingleton(bean)) {
                 continue;
             }
             for (Method method : AopUtils.getTargetClass(context.getBean(bean)).getMethods()) {

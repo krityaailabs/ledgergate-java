@@ -112,8 +112,7 @@ public final class McpTelemetryFilter extends OncePerRequestFilter {
         catch (IOException | ServletException | RuntimeException raised) {
             kind = raised.getClass().getSimpleName();
             span.setAttribute(ERROR_TYPE, kind);
-            span.recordException(raised);
-            span.setStatus(StatusCode.ERROR, String.valueOf(raised.getMessage()));
+            span.setStatus(StatusCode.ERROR);       // the type only: a message could carry data (as on Python)
             throw raised;
         }
         finally {

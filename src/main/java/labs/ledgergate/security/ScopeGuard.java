@@ -37,7 +37,7 @@ import org.slf4j.MDC;
  */
 final class ScopeGuard extends OncePerRequestFilter {
 
-    private static final Logger LOG = LoggerFactory.getLogger(ScopeGuard.class);
+    private static final Logger LOG = LoggerFactory.getLogger("ledgergate.auth");
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** The protocol versions LedgerGate speaks (Section 1). */

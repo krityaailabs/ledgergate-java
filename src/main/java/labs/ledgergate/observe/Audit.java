@@ -34,6 +34,10 @@ import tools.jackson.databind.json.JsonMapper;
  * before it and its own hash (a hash chain), so an edited or deleted line shows when the chain is checked
  * (labs/s12/verify_audit.py, a separate program, checks it the way an auditor would).
  *
+ * <p>A limit: the chain cannot show that its last records were cut off, because nothing after them points at them.
+ * Copying the file (or just the hash of its last line) off the machine regularly, as lecture 12.9 says, is what
+ * detects that: the copy's last hash must still be in the file.
+ *
  * <p>Never in a record: a token, a secret, the tool's arguments (only their digest), free text from the model.
  * Every field is a string, so both tracks write the same bytes for the same record.
  */
@@ -41,7 +45,7 @@ public final class Audit {
 
     /** The "previous hash" of the first record. */
     public static final String GENESIS = "0".repeat(64);
-    private static final Log LOG = LogFactory.getLog(Audit.class);
+    private static final Log LOG = LogFactory.getLog("ledgergate.audit");   // the same logger names as Python
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
             .withZone(ZoneOffset.UTC);
@@ -161,7 +165,6 @@ public final class Audit {
      * record and its hash changes, so the next record's "prev" no longer matches.
      */
     public static String recordHash(Map<String, String> record) {
-        // TODO(lab s12): return the SHA-256 (hex) of canonical(record), the record without its "hash" field.
         Map<String, String> body = new TreeMap<>(record);
         body.remove("hash");
         return sha256(canonical(body));

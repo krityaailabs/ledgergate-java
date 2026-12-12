@@ -46,7 +46,7 @@ public class CardsClient {
     }
 
     static final String ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token";
-    private static final Log LOG = LogFactory.getLog(CardsClient.class);
+    private static final Log LOG = LogFactory.getLog("ledgergate.cards");
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
@@ -147,18 +147,23 @@ public class CardsClient {
                 .setAttribute("server.address", request.uri().getHost())
                 .setAttribute("url.path", path)
                 .startSpan();
+        boolean answered = false;           // an answer that was not a 200: error.type is its status, as on Python
         try (Scope scope = span.makeCurrent()) {
             HttpRequest.Builder traced = HttpRequest.newBuilder(request, (name, value) -> true);
             Telemetry.outboundPropagator().inject(Context.current(), traced, HttpRequest.Builder::header);
             HttpResponse<String> reply = http.send(traced.build(), HttpResponse.BodyHandlers.ofString());
             span.setAttribute("http.response.status_code", reply.statusCode());
             if (reply.statusCode() != 200) {
+                answered = true;
+                span.setAttribute("error.type", String.valueOf(reply.statusCode()));   // HTTP conventions: the status
                 throw new IOException(path + " answered HTTP " + reply.statusCode());
             }
             return reply.body();
         }
         catch (IOException | InterruptedException | RuntimeException cause) {
-            span.setAttribute("error.type", cause.getClass().getSimpleName());
+            if (!answered) {
+                span.setAttribute("error.type", cause.getClass().getSimpleName());
+            }
             span.setStatus(StatusCode.ERROR);
             throw cause;
         }
