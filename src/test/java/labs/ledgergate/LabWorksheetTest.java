@@ -261,6 +261,26 @@ class LabWorksheetTest {
         assumeTrue(only.isEmpty() || only.equals("s05"));
     }
 
+    // Final pass (S05-B3): the main flow's order. The issuer is checked before an error the response reports, then
+    // the state; only a response that passes both may be shown or used.
+    private static String responseProblem(Map<String, String> callback) throws Exception {
+        return (String) ConnectHelper.call("responseProblem", new Class<?>[] {Map.class, Map.class, boolean.class},
+                callback, Map.of("issuer", KEYCLOAK, "state", "s1"), true);
+    }
+
+    @Test
+    void s05TheIssuerIsCheckedBeforeAnErrorTheResponseReports() throws Exception {
+        onlyForS05();
+        assertTrue(responseProblem(Map.of("iss", "http://127.0.0.1:8180/realms/ledgergate", "error", "access_denied",
+                "state", "s1")).startsWith(
+                "Refused: the authorization response names issuer http://127.0.0.1:8180/realms/ledgergate"));
+        assertEquals("Refused: the state does not match this request",
+                responseProblem(Map.of("iss", KEYCLOAK, "error", "x", "state", "s2")));
+        assertEquals("The authorization server said access_denied: ",
+                responseProblem(Map.of("iss", KEYCLOAK, "error", "access_denied", "state", "s1")));
+        assertNull(responseProblem(Map.of("iss", KEYCLOAK, "code", "c", "state", "s1")));
+    }
+
     private static String issuerProblem(String iss, String recorded, boolean advertised) throws Exception {
         return (String) ConnectHelper.call("issuerProblem", new Class<?>[] {String.class, String.class, boolean.class},
                 iss, recorded, advertised);

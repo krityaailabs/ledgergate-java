@@ -72,6 +72,25 @@ public class Connect {
      * The spec's order: a pre-registered client ID for this issuer, then CIMD if the server says it supports it,
      * then Dynamic Client Registration if it has an endpoint. Null: ask the user for a client ID.
      */
+    /**
+     * What is wrong with an authorization response, in the order it is checked: its issuer first, then its state,
+     * and only then an error it reports. Null when its code may be used.
+     */
+    static String responseProblem(Map<String, String> callback, Map<String, String> flow, boolean advertised) {
+        String problem = issuerProblem(callback.get("iss"), flow.get("issuer"), advertised);
+        if (problem != null) {
+            return "Refused: " + problem + ". The code was not sent anywhere.";
+        }
+        if (!flow.get("state").equals(callback.get("state"))) {
+            return "Refused: the state does not match this request";
+        }
+        if (callback.containsKey("error")) {
+            return "The authorization server said " + callback.get("error") + ": "
+                    + callback.getOrDefault("error_description", "");
+        }
+        return null;
+    }
+
     static String chooseRoute(String issuer, String authServer) {
         if (PRE_REGISTERED.containsKey(issuer)) {
             return "pre-registered";
@@ -153,7 +172,7 @@ public class Connect {
             clientId = CIMD_CLIENT_ID;
         }
         else {
-            clientId = register(registration, scope);
+            clientId = register(registration, "ledgergate");   // the client's own scope; the sign-in asks for the rest
         }
         System.out.println("client_id: " + clientId);
         // 3. The authorization request. The issuer is recorded with the PKCE verifier and the state.
@@ -179,19 +198,12 @@ public class Connect {
         String location = signIn(endpoint + "?" + form(query), new ArrayList<>());
         Map<String, String> callback = params(URI.create(location));
         // 5. Check the response before using anything in it: its issuer first, then its state.
-        System.out.println("Authorization response: iss = " + callback.getOrDefault("iss", "(none)"));
-        String problem = issuerProblem(callback.get("iss"), flow.get("issuer"),
+        String problem = responseProblem(callback, flow,
                 bool(authServer, "authorization_response_iss_parameter_supported"));
         if (problem != null) {
-            fail("Refused: " + problem + ". The code was not sent anywhere.");
+            fail(problem);
         }
-        if (!flow.get("state").equals(callback.get("state"))) {
-            fail("Refused: the state does not match this request");
-        }
-        if (callback.containsKey("error")) {
-            fail("The authorization server said " + callback.get("error") + ": "
-                    + callback.getOrDefault("error_description", ""));
-        }
+        System.out.println("Authorization response: iss = " + callback.getOrDefault("iss", "(none)"));   // checked
         // 6. The code buys a token at the recorded issuer's token endpoint, for LedgerGate.
         Map<String, String> exchange = new LinkedHashMap<>();
         exchange.put("grant_type", "authorization_code");
@@ -298,6 +310,9 @@ public class Connect {
         long count = Pattern.compile("\"inputSchema\"").matcher(reply.body()).results().count();
         System.out.println("LedgerGate tools/list: HTTP " + reply.statusCode()
                 + (reply.statusCode() == 200 ? ", " + count + " tools" : ""));
+        if (reply.statusCode() != 200) {
+            System.exit(1);
+        }
     }
 
     static HttpResponse<String> get(String url) {
