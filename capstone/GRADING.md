@@ -12,6 +12,10 @@ python s14/grade.py --repo <path to your repo>
 
 The grader checks a sample of checklist items from outside the server, the way an auditor would. For each it prints the checklist item, PASS or FAIL, and the points. It never prints where in the code a problem is. Two of its items are must-pass items.
 
+Item A1 (checklist 6.2) passes only when another customer's account is refused in exactly the words `get_account` uses for an account that does not exist ("Unknown account '...'. Call list_accounts with the customer id to see their accounts."): a different refusal tells a caller that the account exists.
+
+On the Java track, a test that uses a constant or a method your fix adds cannot compile at `s14-start` (the model review's tests for F-3 and F-4 are like that). For B3, that compile error is the failing run, as long as the same test compiles and passes after the fix.
+
 ## Part B: the written review, 60 points
 
 | Criterion | 0 | Half | Full |
