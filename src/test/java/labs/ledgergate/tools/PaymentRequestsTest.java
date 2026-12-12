@@ -145,6 +145,25 @@ class PaymentRequestsTest {
                 text);
     }
 
+    // Final pass (S08-#13, #14, #15): the same address rules on both tracks.
+    @ParameterizedTest
+    @ValueSource(strings = {" {base}/good", "{base}/good ", "{base}/go\tod", "{base}/good\n", "{base}/g\u007food"})
+    void spacesAtTheEndsAndControlCharactersAreRefused(String url) {
+        assertEquals(PaymentRequestFetcher.NOT_A_MERCHANT, refusal(fetcher, url.replace("{base}", base)));
+    }
+
+    @Test
+    void aPortIsComparedAsANumber() throws Exception {
+        int colon = base.lastIndexOf(':');
+        assertEquals(JSON.readTree(GOOD), fetcher.fetchJson(base.substring(0, colon + 1) + "0"
+                + base.substring(colon + 1) + "/good"));
+    }
+
+    @Test
+    void theLogHidesAPasswordAndEscapesControlCharacters() {
+        assertEquals("'http://***@core-admin/x\\ny'", PaymentRequestFetcher.shown("http://user:hunter2@core-admin/x\ny"));
+    }
+
     @Test
     void aSlowAnswerIsCutOff() {
         long started = System.nanoTime();

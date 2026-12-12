@@ -202,4 +202,19 @@ class AuthTest {
                 + "/.well-known/oauth-protected-resource" + suffix)).build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(404, reply.statusCode());
     }
+
+    // Final pass (S08-#18): a request from a web page of another site (its Origin header) is refused with 403.
+    @Test
+    void aForeignOriginIsRefused() throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .header("MCP-Protocol-Version", "2026-07-28")
+                .header("Mcp-Method", "tools/list")
+                .header("Authorization", "Bearer " + TestTokens.mint(Map.of()))
+                .POST(HttpRequest.BodyPublishers.ofString(TOOLS_LIST));
+        assertEquals(403, CLIENT.send(request.copy().header("Origin", "http://evil.example").build(),
+                HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(200, CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
 }

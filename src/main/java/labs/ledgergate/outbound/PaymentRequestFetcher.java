@@ -93,6 +93,10 @@ public class PaymentRequestFetcher {
 
     /** Rules 1 and 2, before any connection is made. */
     void checkAddress(String url) throws Refused {
+        // Spaces at the ends, tabs, line breaks and other control characters: refused, as on the Python track.
+        if (!url.equals(url.strip()) || url.chars().anyMatch(c -> c < 0x20 || c == 0x7F)) {
+            throw new Refused(NOT_A_MERCHANT);
+        }
         String scheme;
         String authority;
         try {
@@ -113,14 +117,14 @@ public class PaymentRequestFetcher {
             userInfo = authority.contains("@");
             String hostPort = authority.substring(authority.lastIndexOf('@') + 1);
             int colon = hostPort.startsWith("[") ? hostPort.indexOf("]:") + 1 : hostPort.lastIndexOf(':');
-            String port = colon > 0 ? hostPort.substring(colon + 1) : null;
+            String port = colon > 0 ? hostPort.substring(colon + 1).replaceFirst("^0+(?=[0-9])", "") : null;
             host = colon > 0 ? hostPort.substring(0, colon) : hostPort;
             if (port != null && (!port.isEmpty() && (!port.matches("[0-9]{1,5}") || Integer.parseInt(port) > 65535))) {
                 throw new Refused(NOT_A_MERCHANT);              // not a port at all
             }
             host = host.replaceAll("^\\[|\\]$", "").toLowerCase(Locale.ROOT);   // no brackets, lower case
             if (port != null && !port.isEmpty()) {
-                host = host + ":" + port;
+                host = host + ":" + port;            // leading zeros dropped above: 0080 is 80, as on Python
             }
         }
         if (!schemeAllowed(scheme)) {
@@ -129,6 +133,29 @@ public class PaymentRequestFetcher {
         if (!hosts.contains(host) || userInfo) {
             throw new Refused(NOT_A_MERCHANT);
         }
+    }
+
+    /** The address as the log shows it: quoted, control characters escaped, any user name or password hidden. */
+    public static String shown(String url) {
+        String hidden = url.replaceFirst("//[^/?#]*@", "//***@");
+        StringBuilder out = new StringBuilder("'");
+        for (char c : hidden.toCharArray()) {
+            if (c == '\\' || c == '\'') {
+                out.append('\\').append(c);
+            }
+            else if (c < 0x20 || c == 0x7F) {
+                out.append(switch (c) {
+                    case '\n' -> "\\n";
+                    case '\r' -> "\\r";
+                    case '\t' -> "\\t";
+                    default -> String.format("\\x%02x", (int) c);
+                });
+            }
+            else {
+                out.append(c);
+            }
+        }
+        return out.append('\'').toString();
     }
 
     private boolean schemeAllowed(String scheme) {
@@ -141,7 +168,7 @@ public class PaymentRequestFetcher {
             checkAddress(url);
         }
         catch (Refused refused) {
-            LOG.warn("payment request " + url + " refused: " + refused.getMessage());
+            LOG.warn("payment request " + shown(url) + " refused: " + refused.getMessage());
             throw refused;
         }
         AtomicReference<InputStream> open = new AtomicReference<>();
@@ -153,12 +180,12 @@ public class PaymentRequestFetcher {
         catch (TimeoutException e) {
             exchange.cancel(true);
             close(open.get());                                          // cuts a body that trickles in
-            LOG.warn("payment request " + url + ": no answer in " + FETCH_SECONDS + " s");
+            LOG.warn("payment request " + shown(url) + ": no answer in " + FETCH_SECONDS + " s");
             throw new Refused(TOO_SLOW);
         }
         catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            LOG.warn("payment request " + url + ": interrupted");
+            LOG.warn("payment request " + shown(url) + ": interrupted");
             throw new Refused(UNREADABLE);
         }
         catch (ExecutionException e) {
@@ -172,7 +199,7 @@ public class PaymentRequestFetcher {
             // reported below, like an empty body
         }
         if (document == null || document.isMissingNode()) {
-            LOG.warn("payment request " + url + ": body is not valid JSON");
+            LOG.warn("payment request " + shown(url) + ": body is not valid JSON");
             throw new Refused(NOT_JSON);
         }
         return document;
@@ -187,16 +214,16 @@ public class PaymentRequestFetcher {
         try (InputStream in = reply.body()) {
             int status = reply.statusCode();
             if (status >= 300 && status < 400) {
-                LOG.warn("payment request " + url + ": HTTP " + status);
+                LOG.warn("payment request " + shown(url) + ": HTTP " + status);
                 throw new Refused(REDIRECTED);
             }
             if (status < 200 || status >= 300) {
-                LOG.warn("payment request " + url + ": HTTP " + status);
+                LOG.warn("payment request " + shown(url) + ": HTTP " + status);
                 throw new Refused(UNREADABLE);
             }
             String type = reply.headers().firstValue("Content-Type").orElse("").split(";", -1)[0].strip();
             if (!type.equals("application/json")) {
-                LOG.warn("payment request " + url + " refused: content type is not application/json");
+                LOG.warn("payment request " + shown(url) + " refused: content type is not application/json");
                 throw new Refused(NOT_JSON);
             }
             java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
@@ -205,7 +232,7 @@ public class PaymentRequestFetcher {
             while ((n = in.read(chunk)) != -1) {
                 body.write(chunk, 0, n);
                 if (body.size() > MAX_BYTES) {
-                    LOG.warn("payment request " + url + " refused: more than " + MAX_BYTES + " bytes");
+                    LOG.warn("payment request " + shown(url) + " refused: more than " + MAX_BYTES + " bytes");
                     throw new Refused(TOO_LARGE);
                 }
             }
@@ -218,10 +245,10 @@ public class PaymentRequestFetcher {
             return refused;
         }
         if (cause instanceof HttpTimeoutException) {
-            LOG.warn("payment request " + url + ": no answer in " + FETCH_SECONDS + " s");
+            LOG.warn("payment request " + shown(url) + ": no answer in " + FETCH_SECONDS + " s");
             return new Refused(TOO_SLOW);
         }
-        LOG.warn("payment request " + url + ": " + cause);
+        LOG.warn("payment request " + shown(url) + ": " + cause);
         return new Refused(UNREADABLE);
     }
 
