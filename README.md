@@ -35,6 +35,8 @@ On Windows use `mvnw.cmd` in place of `./mvnw`. Stop the `ledgergate` container 
 
 A fresh clone is on `main`, which is the Section 0 start state. The finished states are on tags.
 
+- `solutions`: the finished course (tag `s14`) plus the final-pass fixes.
+
 | Tag | State |
 |---|---|
 | `s00-start` (same as `main`) | Section 0 lab not done: `labs/s00/answers.json` is empty, so the lab check fails |
