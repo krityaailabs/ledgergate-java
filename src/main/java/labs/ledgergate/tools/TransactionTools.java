@@ -76,7 +76,8 @@ public class TransactionTools {
                 throw new IllegalArgumentException();
             }
             String digits = raw.substring(colon + 1);
-            if (digits.isEmpty() || !digits.chars().allMatch(Character::isDigit)) {
+            // ASCII digits only: no sign, and no digits of another script (Character.isDigit would take them)
+            if (digits.isEmpty() || !digits.chars().allMatch(c -> c >= '0' && c <= '9')) {
                 throw new IllegalArgumentException();
             }
             int offset = Integer.parseInt(digits);

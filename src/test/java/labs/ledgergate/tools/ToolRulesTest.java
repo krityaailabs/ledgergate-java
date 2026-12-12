@@ -123,4 +123,20 @@ class ToolRulesTest {
         Map<String, String> changed = payment(field, payment(null, null).get(field) + "9");
         assertNotEquals(PaymentTools.requestDigest(payment(null, null)), PaymentTools.requestDigest(changed));
     }
+
+    // Final pass (S03-B9, S02-B6): a cursor's position is ASCII digits only, the same on both tracks.
+    @ParameterizedTest
+    @ValueSource(strings = {"A-2001:+3", "A-2001:-1", "A-2001:\u0663", "A-2001: 3", "A-2001:"})
+    void aCursorWithAnythingButAsciiDigitsIsRefused(String raw) {
+        String cursor = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        org.junit.jupiter.api.Assertions.assertThrows(RecoverableToolError.class,
+                () -> TransactionTools.readCursor(cursor, "A-2001", 20));
+    }
+
+    @Test
+    void aCursorThisServerMadeIsRead() {
+        org.junit.jupiter.api.Assertions.assertEquals(3, TransactionTools.readCursor(
+                java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("A-2001:3".getBytes()), "A-2001", 20));
+    }
 }
