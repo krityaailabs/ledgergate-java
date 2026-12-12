@@ -65,4 +65,13 @@ class ProductionSettingsTest {
         String overlay = java.nio.file.Files.readString(java.nio.file.Path.of("compose.prod.yaml"));
         assertTrue(overlay.contains("LEDGERGATE_ALLOW_HTTP_FETCH: !reset null"));
     }
+
+    // Final pass (S10-#18): the boundary of the request-state secret's length (32 characters).
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"31,true", "32,false"})
+    void theSecretMustHaveAtLeast32Characters(int length, boolean refused) {
+        var problems = ProductionSettings.problems("production", "x".repeat(length),
+                "https://issuer.example/realms/ledgergate", "https://ledgergate.example/mcp");
+        assertEquals(refused, problems.stream().anyMatch(p -> p.contains("LEDGERGATE_REQUEST_STATE_SECRET")));
+    }
 }
