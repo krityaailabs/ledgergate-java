@@ -40,7 +40,7 @@ import labs.ledgergate.security.SignedInUser;
 import labs.ledgergate.validation.Reference;
 
 /**
- * Payment tools: move money between two accounts of the same customer.
+ * Payment tools: move money from one of the signed-in customer's accounts to another account.
  * customer_id is the payer; the caller is the signed-in user (the access token's "sub").
  */
 @Component
@@ -126,7 +126,7 @@ public class PaymentTools {
             throw new McpException(ErrorCodes.INVALID_REQUEST, "make_payment needs a signed-in user");
         }
         Map<String, Object> answers = ctx.inputResponses();
-        if (answers == null || answers.isEmpty()) {
+        if (answers == null || answers.isEmpty()) {   // none, or empty: round one on both tracks, never a "no"
             // The customer is the signed-in one; another customer's id is answered as an unknown one.
             if (!customer_id.equals(AccountTools.ownCustomer(ctx))) {
                 throw new RecoverableToolError(AccountTools.UNKNOWN_CUSTOMER.formatted(customer_id));
@@ -181,6 +181,7 @@ public class PaymentTools {
      */
     private CallToolOutcome askToConfirm(Map<String, String> args, String digest, String caller, String client) {
         String currency = bank.account(args.get("from_account_id")).currency();
+        // checkPayment ran first: a reference holds no double quote, so the quotes below cannot be broken out of.
         String message = "Pay " + args.get("amount") + " " + currency + " from " + args.get("from_account_id")
                 + " to " + args.get("to_account_id") + ", reference \"" + args.get("reference") + "\"?";
         Map<String, Object> schema = Map.of(
