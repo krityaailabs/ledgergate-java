@@ -4,11 +4,17 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.KeySourceException;
+import com.nimbusds.jose.proc.JWSKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpTransportContextExtractor;
 import org.apache.commons.logging.Log;
@@ -27,7 +33,10 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
@@ -131,9 +140,37 @@ public class SecurityConfig {
         // Fetches the key set on first use, caches it, and fetches again when a token names a key it has not seen.
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwksUrl)
                 .jwsAlgorithm(SignatureAlgorithm.RS256)   // signature: only what Keycloak uses; never "none" or HS256
+                .jwtProcessorCustomizer(processor -> processor.setJWSKeySelector(
+                        headerFirst(processor.getJWSKeySelector())))
                 .build();
         decoder.setJwtValidator(tokenValidator(issuer, resource));
         return decoder;
+    }
+
+    /**
+     * The header first, the same rule on both tracks: a token that names another algorithm or no key is refused
+     * (401) before any key fetch, even while Keycloak's keys cannot be fetched. And once the key set has been
+     * fetched, a token naming a key that cannot be found, because a refresh fails, is refused too (401), not a 503.
+     */
+    static JWSKeySelector<SecurityContext> headerFirst(JWSKeySelector<SecurityContext> keys) {
+        AtomicBoolean fetched = new AtomicBoolean();
+        return (header, context) -> {
+            if (!JWSAlgorithm.RS256.equals(header.getAlgorithm())
+                    || header.getKeyID() == null || header.getKeyID().isBlank()) {
+                return List.of();                              // Nimbus: "no matching key(s) found", a 401
+            }
+            try {
+                List<? extends java.security.Key> found = keys.selectJWSKeys(header, context);
+                fetched.set(true);
+                return found;
+            }
+            catch (KeySourceException unavailable) {
+                if (fetched.get()) {
+                    return List.of();                          // keys cached, this one unknown: the token's fault
+                }
+                throw unavailable;                             // never fetched: our failure, a 503
+            }
+        };
     }
 
     /** Every check on the claims, after the signature. Public so the lab check can call it. */
@@ -144,7 +181,20 @@ public class SecurityConfig {
                 expiry,
                 new JwtIssuerValidator(issuer),                                // issuer: exactly ours
                 new JwtClaimValidator<String>(JwtClaimNames.SUB, sub -> sub != null && !sub.isBlank()),
+                issuedInThePast(),                                             // "iat" in the future is refused
                 new JwtAudienceValidator(audience)));   // audience: issued for LedgerGate, not another server
+    }
+
+    /** "iat" later than now (beyond the skew): refused as the Python track does, with the reason "expired". */
+    static OAuth2TokenValidator<Jwt> issuedInThePast() {
+        return jwt -> {
+            Instant issued = jwt.getIssuedAt();
+            if (issued != null && issued.isAfter(Instant.now().plus(CLOCK_SKEW))) {
+                return OAuth2TokenValidatorResult.failure(new OAuth2Error(OAuth2ErrorCodes.INVALID_TOKEN,
+                        "The token was used before its issue time", null));
+            }
+            return OAuth2TokenValidatorResult.success();
+        };
     }
 
     /** Same bytes on both tracks. */

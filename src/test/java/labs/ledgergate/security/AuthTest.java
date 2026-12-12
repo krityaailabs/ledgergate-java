@@ -116,6 +116,12 @@ class AuthTest {
                 Arguments.of("expired", (Supplier<String>) () -> TestTokens.mint(claim("exp", now - 60))),
                 Arguments.of("no-expiry", (Supplier<String>) () -> TestTokens.mint(claim("exp", null))),
                 Arguments.of("no-subject", (Supplier<String>) () -> TestTokens.mint(claim("sub", null))),
+                // Final pass (S04-B1): the same claim rules as the Python track.
+                Arguments.of("blank-subject", (Supplier<String>) () -> TestTokens.mint(claim("sub", ""))),
+                Arguments.of("string-expiry", (Supplier<String>) () -> TestTokens.mint(claim("exp",
+                        String.valueOf(now + 300)))),
+                Arguments.of("issued-in-the-future", (Supplier<String>) () -> TestTokens.mint(claim("iat",
+                        now + 3600))),
                 Arguments.of("hs256", (Supplier<String>) () -> TestTokens.mintHs256(
                         "a shared secret is not Keycloak's key, 32+ bytes long")),
                 Arguments.of("alg-none", (Supplier<String>) TestTokens::unsigned),
