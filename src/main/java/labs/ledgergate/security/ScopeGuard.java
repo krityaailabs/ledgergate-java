@@ -66,6 +66,13 @@ final class ScopeGuard extends OncePerRequestFilter {
             refuseHandshake(response, body, legacy);
             return;
         }
+        // The version first, as on the Python track: an unsupported revision is told so (-32022) before any other
+        // header check (-32020) or scope check, so its client learns what to speak.
+        String version = request.getHeader("MCP-Protocol-Version");
+        if (version != null && !SUPPORTED.contains(version)) {
+            refuseVersion(response, body, version);
+            return;
+        }
         String tool = toolCalled(body, request.getHeader("Mcp-Name"));
         if (tool != null) {
             Set<String> granted = scopesOf(token.getToken().getClaimAsString("scope"));
@@ -137,6 +144,32 @@ final class ScopeGuard extends OncePerRequestFilter {
                         + String.join(", ", SUPPORTED));
         error.putObject("data").put("requested", requested).putArray("supported").addAll(
                 SUPPORTED.stream().map(v -> (JsonNode) JSON.getNodeFactory().stringNode(v)).toList());
+        var reply = JSON.createObjectNode().put("jsonrpc", "2.0");
+        reply.set("id", id.isMissingNode() ? JSON.getNodeFactory().nullNode() : id);
+        reply.set("error", error);
+        byte[] bytes = JSON.writeValueAsBytes(reply);
+        response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+        response.setContentType("application/json");
+        response.setContentLength(bytes.length);
+        response.getOutputStream().write(bytes);
+    }
+
+    /** -32022 for a request in a revision LedgerGate does not speak, with the versions it does. Same as Python. */
+    private static void refuseVersion(HttpServletResponse response, byte[] body, String requested) throws IOException {
+        JsonNode id;
+        try {
+            id = JSON.readTree(body).path("id");
+        }
+        catch (JacksonException e) {
+            id = JSON.getNodeFactory().nullNode();
+        }
+        var error = JSON.createObjectNode()
+                .put("code", -32022)
+                .put("message", "Unsupported protocol version " + requested);
+        var data = error.putObject("data");
+        data.putArray("supported").addAll(
+                SUPPORTED.stream().map(v -> (JsonNode) JSON.getNodeFactory().stringNode(v)).toList());
+        data.put("requested", requested);
         var reply = JSON.createObjectNode().put("jsonrpc", "2.0");
         reply.set("id", id.isMissingNode() ? JSON.getNodeFactory().nullNode() : id);
         reply.set("error", error);

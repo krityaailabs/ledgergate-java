@@ -217,4 +217,25 @@ class AuthTest {
                 HttpResponse.BodyHandlers.ofString()).statusCode());
         assertEquals(200, CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode());
     }
+
+    // Final pass (S11-#16): the version is checked first on both tracks: an old revision with a false Mcp-Name is
+    // told the supported versions (-32022), not that a header does not match (-32020).
+    @Test
+    void anOldVersionWithAFalseNameIsToldTheSupportedVersions() throws Exception {
+        String body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"list_accounts\","
+                + "\"arguments\":{\"customer_id\":\"C-1004\"}," + META + "}}";
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .header("MCP-Protocol-Version", "2025-11-25")
+                .header("Mcp-Method", "tools/call")
+                .header("Mcp-Name", "get_branch_hours")
+                .header("Authorization", "Bearer " + TestTokens.mint(Map.of()))
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        HttpResponse<String> reply = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(400, reply.statusCode());
+        JsonNode error = JSON.readTree(reply.body()).path("error");
+        assertEquals(-32022, error.path("code").asInt());
+        assertEquals(JSON.readTree("{\"supported\":[\"2026-07-28\"],\"requested\":\"2025-11-25\"}"), error.path("data"));
+    }
 }
