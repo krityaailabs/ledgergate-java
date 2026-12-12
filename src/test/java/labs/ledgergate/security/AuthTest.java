@@ -196,7 +196,7 @@ class AuthTest {
     }
 
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "/", "/other", "/mcp/extra"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "/", "/other", "/mcp/", "/mcp/extra"})
     void noOtherMetadataAddressIsServed(String suffix) throws Exception {
         HttpResponse<String> reply = CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
                 + "/.well-known/oauth-protected-resource" + suffix)).build(), HttpResponse.BodyHandlers.ofString());
