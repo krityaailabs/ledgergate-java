@@ -5,7 +5,8 @@ import java.util.Map;
 
 /**
  * Which OAuth scope each tool needs (Section 6). A scope is what the user let the client do; the tool decides
- * what it takes to run it. A tool that is not in the map needs only a valid token, as the branch tools do.
+ * what it takes to run it. A tool that is not in the map needs only "ledgergate", as the branch tools do (the
+ * same rule on the Python track).
  * No scope implies another: the spec asks servers to account for scope hierarchies, and we have none.
  */
 public final class ToolScopes {

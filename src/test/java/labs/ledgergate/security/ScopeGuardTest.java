@@ -133,5 +133,6 @@ class ScopeGuardTest {
         assertEquals(java.util.List.of("ledgergate", "payments:write"), ToolScopes.needed("make_payment"));
         assertEquals(java.util.List.of("ledgergate"), ToolScopes.needed("get_branch_hours"));
         assertEquals(java.util.List.of("ledgergate", "accounts:read"), ToolScopes.needed("read_payment_request"));
+        assertEquals(java.util.List.of("ledgergate", "accounts:read"), ToolScopes.needed("list_cards"));   // S06-B1
     }
 }
