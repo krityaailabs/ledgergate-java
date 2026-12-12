@@ -55,6 +55,9 @@ public class GetToken {
             fail("The metadata is for another resource: " + resourceId);
         }
         String issuer = firstOf(resource, "authorization_servers");
+        if (issuer == null || issuer.isEmpty()) {
+            fail("The metadata lists no authorization server");
+        }
         // 2. Where are that server's endpoints? Try the spec's three addresses, in order.
         URI parts = URI.create(issuer);
         String origin = parts.getScheme() + "://" + parts.getRawAuthority();
@@ -63,7 +66,7 @@ public class GetToken {
         for (String url : List.of(origin + "/.well-known/oauth-authorization-server" + path,
                 origin + "/.well-known/openid-configuration" + path, origin + path + "/.well-known/openid-configuration")) {
             HttpResponse<String> reply = get(url);
-            if (reply.statusCode() == 200) {
+            if (reply.statusCode() == 200 && reply.body().strip().startsWith("{")) {   // not JSON: the next one
                 authServer = reply.body();
                 break;
             }
