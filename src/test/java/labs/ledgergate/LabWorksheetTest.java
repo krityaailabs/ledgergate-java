@@ -729,9 +729,10 @@ class LabWorksheetTest {
         assumeTrue(only.isEmpty() || only.equals("s13"));
     }
 
-    /** Each alert in observability/alerts.yml, by name: the text of its rule. */
+    /** Each alert in observability/alerts.yml, by name: the text of its rule, without comment lines. */
     private static Map<String, String> s13Alerts() throws IOException {
-        String text = Files.readString(Path.of("observability", "alerts.yml"), StandardCharsets.UTF_8);
+        String text = Files.readString(Path.of("observability", "alerts.yml"), StandardCharsets.UTF_8).lines()
+                .filter(l -> !l.strip().startsWith("#")).collect(java.util.stream.Collectors.joining("\n"));
         Map<String, String> alerts = new java.util.LinkedHashMap<>();
         String[] blocks = text.split("- alert: ");
         for (int i = 1; i < blocks.length; i++) {
@@ -757,8 +758,19 @@ class LabWorksheetTest {
         for (Map.Entry<String, String> alert : s13Alerts().entrySet()) {
             String url = alert.getValue().lines().map(String::strip).filter(l -> l.startsWith("runbook_url:"))
                     .map(l -> l.split(":", 2)[1].strip().replace("\"", "")).findFirst().orElse("");
-            assertTrue(url.startsWith("runbooks/") && Files.isRegularFile(Path.of(url)),
+            assertTrue(url.startsWith("runbooks/") && !url.contains("..") && Files.isRegularFile(Path.of(url)),
                     alert.getKey() + ": runbook_url " + url);
+        }
+    }
+
+    // Final pass (S13-#3): an alert with its expression or its "for" commented out is not an alert.
+    @Test
+    void s13EveryAlertHasAnExpressionAndAFor() throws IOException {
+        onlyForS13();
+        for (Map.Entry<String, String> alert : s13Alerts().entrySet()) {
+            java.util.Set<String> keys = alert.getValue().lines().filter(l -> l.contains(":"))
+                    .map(l -> l.strip().split(":", 2)[0]).collect(java.util.stream.Collectors.toSet());
+            assertTrue(keys.contains("expr") && keys.contains("for"), alert.getKey() + ": needs expr and for, has " + keys);
         }
     }
 
