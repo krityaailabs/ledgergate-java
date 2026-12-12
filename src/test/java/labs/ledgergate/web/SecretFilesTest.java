@@ -22,7 +22,8 @@ class SecretFilesTest {
     private ConfigurableApplicationContext start(Path dir, String... props) {
         String[] all = new String[props.length + 3];
         System.arraycopy(props, 0, all, 0, props.length);
-        all[props.length] = "--spring.config.import=optional:configtree:" + dir.toUri().getPath();
+        all[props.length] = "--spring.config.import=optional:configtree:"
+                + dir.toAbsolutePath().toString().replace('\\', '/') + "/";   // a drive letter on Windows
         all[props.length + 1] = "--spring.main.banner-mode=off";
         all[props.length + 2] = "--ledgergate.x=1";
         return new SpringApplicationBuilder(Empty.class).web(WebApplicationType.NONE).run(all);
