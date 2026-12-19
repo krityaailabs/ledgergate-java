@@ -51,6 +51,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 ci/pipeline.py --stage contract
+      - if: failure()
+        run: tail -n 200 .ci/logs/contract.log
 
   nightly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
