@@ -188,8 +188,12 @@ def sync_key(request):
     kid, jwks = jwks_of(key)
     if site:                                    # publish the matching public key for Keycloak to fetch
         target = Path(site) / "jwks" / "tidewater-ledger-sync.json"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(jwks, indent=2) + "\n", encoding="utf-8")
+        # Skip the write when the helper already published this key: on Linux the helper's container writes the
+        # file as root, so the test run (an ordinary user) may read it but not replace it.
+        published = json.loads(target.read_text(encoding="utf-8")).get("keys", []) if target.exists() else []
+        if kid not in [k.get("kid") for k in published]:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(jwks, indent=2) + "\n", encoding="utf-8")
     return key, kid
 
 
